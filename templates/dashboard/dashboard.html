@@ -95,7 +95,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/sortable.min.js"></script>
+<script src="{{ asset('sortable.min.js') }}"></script>
 <script>
 function onAddTypeChange(sel) {
   const isChart = sel.value === 'chart';

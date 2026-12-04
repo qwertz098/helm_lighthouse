@@ -53,8 +53,8 @@ async def _changed(meta: dict, zip_path: Path) -> None:
 @router.get("/autocomplete", response_class=JSONResponse)
 async def autocomplete(q: str = ""):
     db = await get_db()
-    issues = await query_issues(db, search=q or None, sort="modified", order="desc")
-    return [{"id": i["id"], "title": i["title"] or "(untitled)"} for i in issues[:20]]
+    issues = await query_issues(db, search=q or None, sort="modified", order="desc", limit=20)
+    return [{"id": i["id"], "title": i["title"] or "(untitled)"} for i in issues]
 
 
 # ─── List ────────────────────────────────────────────────────────────────────
@@ -305,7 +305,8 @@ async def serve_image(issue_id: str, filename: str):
         raise HTTPException(404)
     ext = Path(filename).suffix.lower()
     mime = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}.get(ext.lstrip("."), "image/png")
-    return Response(content=data, media_type=mime)
+    # the name is unique per upload, so the picture behind it never changes
+    return Response(content=data, media_type=mime, headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 # ─── Attachments ─────────────────────────────────────────────────────────────

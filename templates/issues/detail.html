@@ -3,8 +3,8 @@
 {% block title %}{{ meta.title or 'Issue' }} — Helm{% endblock %}
 
 {% block head %}
-<script src="/static/tiptap.bundle.js"></script>
-<script src="/static/vendor/turndown-7.2.0.js"></script>
+<script src="{{ asset('tiptap.bundle.js') }}"></script>
+<script src="{{ asset('vendor/turndown-7.2.0.js') }}"></script>
 <style>
 .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);

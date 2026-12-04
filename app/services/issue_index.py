@@ -88,6 +88,7 @@ async def query_issues(
     type: str | None = None,
     sort: str = "modified",
     order: str = "desc",
+    limit: int | None = None,
 ) -> list[dict]:
     conditions = []
     params: list = []
@@ -127,6 +128,9 @@ async def query_issues(
         sort_col = "CASE priority WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END"
 
     sql = f"SELECT * FROM issues {where} ORDER BY {sort_col} {sort_dir}, modified DESC"
+    if limit:
+        sql += " LIMIT ?"
+        params.append(int(limit))
     async with db.execute(sql, params) as cur:
         rows = await cur.fetchall()
 

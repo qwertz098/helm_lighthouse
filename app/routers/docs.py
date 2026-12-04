@@ -1,7 +1,7 @@
 ﻿from ..templates import templates
 import html
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from ..config import get_config
 from ..security import read_upload, upload_limit
@@ -9,7 +9,7 @@ from ..services.doc_store import (
     create_folder,
     delete_path,
     extract_zip,
-    get_file,
+    file_info,
     list_dir,
     save_file,
 )
@@ -26,7 +26,8 @@ def _decode_text(data: bytes) -> str:
         return data.decode("cp1252", errors="replace")
 
 
-PREVIEW_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".md", ".txt"}
+PREVIEW_TEXT_BYTES = 1024 * 1024
+PREVIEW_EXTENSIONS ={".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".md", ".txt"}
 
 
 @router.get("", response_class=HTMLResponse)
@@ -46,13 +47,16 @@ async def browse(request: Request, path: str = ""):
 async def raw_file(path: str = ""):
     cfg = get_config()
     try:
-        data, mime = get_file(cfg.docs_dir, path)
+        target, mime = file_info(cfg.docs_dir, path)
     except (ValueError, FileNotFoundError):
         raise HTTPException(404)
+    # Sent from disk in pieces, not loaded into memory; the browser can ask for a
+    # part (PDF viewer, resumed download) or learn that its copy is still current.
     # sandbox: an uploaded SVG/HTML opened directly cannot run script on our origin
-    return Response(content=data, media_type=mime, headers={
+    return FileResponse(target, media_type=mime, headers={
         "Content-Security-Policy": "sandbox",
         "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-cache",
     })
 
 
@@ -60,18 +64,23 @@ async def raw_file(path: str = ""):
 async def preview(request: Request, path: str = ""):
     cfg = get_config()
     try:
-        data, mime = get_file(cfg.docs_dir, path)
+        target, mime = file_info(cfg.docs_dir, path)
     except (ValueError, FileNotFoundError):
         raise HTTPException(404)
 
     filename = path.split("/")[-1]
     suffix = ("." + filename.rsplit(".", 1)[-1]).lower() if "." in filename else ""
 
+    # Only text is read here, and only its beginning; PDFs and pictures are
+    # fetched by the page itself from /files/raw.
     rendered_md = None
-    if suffix == ".md":
-        rendered_md = render_markdown(_decode_text(data))
-    elif suffix == ".txt":
-        rendered_md = html.escape(_decode_text(data))
+    if suffix in (".md", ".txt"):
+        with open(target, "rb") as f:
+            data = f.read(PREVIEW_TEXT_BYTES + 1)
+        text = _decode_text(data[:PREVIEW_TEXT_BYTES])
+        if len(data) > PREVIEW_TEXT_BYTES:
+            text += "\n\n[… preview ends here, download the file to see all of it]"
+        rendered_md = render_markdown(text) if suffix == ".md" else html.escape(text)
 
     return templates.TemplateResponse(
         request,

@@ -98,3 +98,23 @@ def test_extract_zip_refuses_an_archive_that_unpacks_too_large(tmp_path):
     with pytest.raises(ValueError):
         doc_store.extract_zip(tmp_path, "", _zip({"big.bin": b"\0" * 5000, "b.bin": b"\0" * 5000}), max_bytes=8000)
     assert not any(tmp_path.iterdir())
+
+
+# ── static files and compression ──────────────────────────────────────────────
+
+def test_static_files_are_versioned_cached_and_compressed():
+    from app import assets
+    app = FastAPI()
+    app.add_middleware(assets.CompressMiddleware)
+    app.mount("/static", assets.CachedStaticFiles(directory="static"))
+    c = TestClient(app)
+
+    url = assets.asset("style.css")
+    assert url.startswith("/static/style.css?v=")
+    r = c.get(url, headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and r.headers["content-encoding"] == "gzip"
+    assert "immutable" in r.headers["cache-control"]
+    assert c.get("/static/style.css").headers["cache-control"] == "public, max-age=3600"
+    # a range refers to the file's own bytes: never compressed
+    r = c.get("/static/style.css", headers={"Accept-Encoding": "gzip", "Range": "bytes=0-9"})
+    assert r.status_code == 206 and "content-encoding" not in r.headers and len(r.content) == 10

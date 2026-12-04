@@ -54,6 +54,8 @@ def _release_version() -> str:
 
 
 templates.env.globals["app_release"] = _release_version()
+from .assets import asset as _asset
+templates.env.globals["asset"] = _asset
 templates.env.globals["site_name"] = _site_name
 templates.env.globals["app_mode"] = _app_mode
 

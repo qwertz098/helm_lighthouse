@@ -91,6 +91,12 @@ def extract_zip(base: Path, rel_dir: str, zip_data: bytes, max_bytes: int | None
 
 
 def get_file(base: Path, rel: str) -> tuple[bytes, str]:
+    target, mime = file_info(base, rel)
+    return target.read_bytes(), mime
+
+
+def file_info(base: Path, rel: str) -> tuple[Path, str]:
+    """Where a document is and what it is, without reading it."""
     target = _safe_path(base, rel)
     if not target.exists() or not target.is_file():
         raise FileNotFoundError(rel)
@@ -107,7 +113,7 @@ def get_file(base: Path, rel: str) -> tuple[bytes, str]:
         ".txt": "text/plain; charset=utf-8",
     }
     mime = mime_map.get(suffix, "application/octet-stream")
-    return target.read_bytes(), mime
+    return target, mime
 
 
 def delete_path(base: Path, rel: str):

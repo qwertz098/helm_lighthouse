@@ -4,11 +4,11 @@ import secrets
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
+from .assets import CachedStaticFiles, CompressMiddleware
 from .config import load_config, get_config
 from .db import get_db, close_db
 from .routers import issues, docs, settings
@@ -95,7 +95,8 @@ from .security import BodyLimitMiddleware, OriginCheckMiddleware
 app.add_middleware(OriginCheckMiddleware)
 app.add_middleware(BasicAuthMiddleware)
 app.add_middleware(BodyLimitMiddleware)
-app.mount("/static", StaticFiles(directory="static"), name="static")
+app.add_middleware(CompressMiddleware)
+app.mount("/static", CachedStaticFiles(directory="static"), name="static")
 app.include_router(issues.router)
 app.include_router(docs.router)
 app.include_router(settings.router)

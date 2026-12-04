@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   {% set _sn = site_name() %}{% set _mode = app_mode() %}<title>{% if _sn and _sn != 'Helm' %}{{ _sn }} — {% endif %}{% if _mode == 'lighthouse' %}Lighthouse{% else %}Helm{% endif %}</title>
-  <script src="/static/vendor/htmx-2.0.4.min.js"></script>
+  <script src="{{ asset('vendor/htmx-2.0.4.min.js') }}"></script>
   {% set _logo = '/static/favicon_lighthouse.svg' if _mode == 'lighthouse' else '/static/favicon.svg' %}
   <link rel="icon" type="image/svg+xml" href="{{ _logo }}">
-  <script src="/static/theme.js?v=3"></script>
-  <link rel="stylesheet" href="/static/themes.css?v=3">
-  <link rel="stylesheet" href="/static/style.css?v=8">
+  <script src="{{ asset('theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ asset('themes.css') }}">
+  <link rel="stylesheet" href="{{ asset('style.css') }}">
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -56,7 +56,7 @@
       </div>
     </form>
   </dialog>
-  <script src="/static/app.js?v=1"></script>
+  <script src="{{ asset('app.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>
