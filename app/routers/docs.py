@@ -4,6 +4,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 
 from ..config import get_config
+from ..security import read_upload, upload_limit
 from ..services.doc_store import (
     create_folder,
     delete_path,
@@ -88,7 +89,7 @@ async def preview(request: Request, path: str = ""):
 @router.post("/upload", response_class=HTMLResponse)
 async def upload_file(request: Request, path: str = Form(""), file: UploadFile = File(...)):
     cfg = get_config()
-    data = await file.read()
+    data = await read_upload(file)
     try:
         save_file(cfg.docs_dir, path, file.filename, data)
     except ValueError as e:
@@ -100,11 +101,13 @@ async def upload_file(request: Request, path: str = Form(""), file: UploadFile =
 @router.post("/upload-zip", response_class=HTMLResponse)
 async def upload_zip(request: Request, path: str = Form(""), file: UploadFile = File(...)):
     cfg = get_config()
-    data = await file.read()
+    data = await read_upload(file)
     try:
-        extract_zip(cfg.docs_dir, path, data)
-    except (ValueError, Exception) as e:
-        raise HTTPException(400, str(e))
+        extract_zip(cfg.docs_dir, path, data, max_bytes=4 * upload_limit())
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(400, str(e) or "Invalid ZIP file")
     info = list_dir(cfg.docs_dir, path)
     return templates.TemplateResponse(request, "docs/_file_list.html", {"info": info, "preview_extensions": PREVIEW_EXTENSIONS})
 

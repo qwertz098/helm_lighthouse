@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from ..config import get_config
 from ..db import get_db
+from ..security import IMAGE_MAX_BYTES, SIGNATURE_MAX_BYTES, read_upload
 from ..services import issue_store as store
 from ..services.fsutil import content_disposition, spawn
 from ..services.lighthouse_client import push_issue, push_delete
@@ -263,21 +264,31 @@ async def save_issue(
 # ─── Images ──────────────────────────────────────────────────────────────────
 
 @router.post("/{issue_id}/images")
-async def upload_image(issue_id: str, data: str = Form(...), filename: str = Form(...)):
+async def upload_image(issue_id: str, file: UploadFile | None = File(None),
+                       data: str = Form(""), filename: str = Form("")):
     zip_path = _zip_path(issue_id)
     if not zip_path.exists():
         raise HTTPException(404)
 
     _require_unsigned(zip_path)
 
-    if "," in data:
-        data = data.split(",", 1)[1]
-    try:
-        raw = base64.b64decode(data)
-    except (binascii.Error, ValueError):
-        raise HTTPException(400, "Invalid image data")
+    if file is not None:
+        # sent as a file: a form field (the base64 `data` below) ends at 1 MB
+        raw = await read_upload(file, IMAGE_MAX_BYTES)
+        filename = filename or file.filename or ""
+    else:
+        if "," in data:
+            data = data.split(",", 1)[1]
+        try:
+            raw = base64.b64decode(data)
+        except (binascii.Error, ValueError):
+            raise HTTPException(400, "Invalid image data")
+    if not raw:
+        raise HTTPException(400, "No image data")
 
-    ext = Path(filename).suffix or ".png"
+    ext = Path(filename).suffix.lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".gif", ".webp"):
+        ext = ".png"
     name = f"img-{uuid.uuid4().hex[:8]}{ext}"
     # the image changes the ZIP: `modified` moves and the Lighthouses get the new file
     await _changed(store.add_image(zip_path, name, raw), zip_path)
@@ -305,7 +316,7 @@ async def add_attachment(request: Request, issue_id: str, file: UploadFile = Fil
     if not zip_path.exists():
         raise HTTPException(404)
     _require_unsigned(zip_path)
-    data = await file.read()
+    data = await read_upload(file)
     await _changed(store.add_attachment(zip_path, file.filename or "file", data), zip_path)
     attachments = store.list_attachments(zip_path)
     return templates.TemplateResponse(
@@ -357,9 +368,16 @@ async def sign_issue(request: Request, issue_id: str):
     if meta.get("type") != "report":
         raise HTTPException(400, "Only report issues can be signed")
 
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > SIGNATURE_MAX_BYTES:
+        raise HTTPException(413, "Signature image is too large")
     png_bytes = await request.body()
     if not png_bytes:
         raise HTTPException(400, "No signature data")
+    if len(png_bytes) > SIGNATURE_MAX_BYTES:
+        raise HTTPException(413, "Signature image is too large")
+    if not png_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise HTTPException(400, "Signature must be a PNG image")
 
     from datetime import datetime, timezone
     meta["signed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")

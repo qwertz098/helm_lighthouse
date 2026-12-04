@@ -46,6 +46,13 @@ class Config(BaseModel):
     # Web UI basic auth (empty = disabled)
     admin_user: str = ""
     admin_password: str = ""
+    # Largest accepted upload (document, attachment, synced issue) in MB
+    max_upload_mb: int = 200
+    # Changing requests are only accepted from Helm's own pages (CSRF guard).
+    # trusted_origins: further addresses under which Helm is reached, e.g. behind a
+    # proxy that rewrites the Host header: ["https://helm.example.com"]
+    csrf_check: bool = True
+    trusted_origins: list[str] = []
     issues_dir: Path = Path("./data/issues")
     docs_dir: Path = Path("./data/docs")
     db_path: Path = Path("./data/Helm.db")

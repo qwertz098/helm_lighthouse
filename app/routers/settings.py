@@ -70,7 +70,8 @@ async def list_archive(request: Request):
 async def restore_issue(request: Request, filename: str):
     archive = _archive_dir()
     src = archive / filename
-    if not src.exists():
+    # only an archived issue ZIP by its plain name: nothing with a path in it
+    if Path(filename).name != filename or not filename.endswith(".zip") or not src.is_file():
         return HTMLResponse('<span style="color:#dc2626">File not found</span>')
     dst = Path(get_config().issues_dir) / filename
     src.rename(dst)

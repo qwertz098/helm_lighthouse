@@ -90,7 +90,11 @@ except Exception:
 _is_lighthouse = (_os.environ.get("HELM_MODE") or (_raw or {}).get("mode")) == "lighthouse"
 
 app = FastAPI(title="Helm", lifespan=lifespan)
+from .security import BodyLimitMiddleware, OriginCheckMiddleware
+# the middleware added last runs first: size, then login, then origin
+app.add_middleware(OriginCheckMiddleware)
 app.add_middleware(BasicAuthMiddleware)
+app.add_middleware(BodyLimitMiddleware)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 app.include_router(issues.router)
 app.include_router(docs.router)

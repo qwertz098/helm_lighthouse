@@ -383,13 +383,23 @@ document.getElementById('editor').addEventListener('paste', async e => {
 });
 
 async function uploadAndInsertImage(file) {
-  const reader = new FileReader();
-  reader.onload = async ev => {
+  {
+    // sent as a file, not as base64 text: a text field ends at 1 MB on the server
     const fd = new FormData();
-    fd.append('data', ev.target.result);
-    fd.append('filename', file.name);
-    const res = await fetch(`/issues/${ISSUE_ID}/images`, { method: 'POST', body: fd });
-    if (!res.ok) return;
+    fd.append('file', file, file.name || 'image.png');
+    let res;
+    try {
+      res = await fetch(`/issues/${ISSUE_ID}/images`, { method: 'POST', body: fd });
+    } catch (_) {
+      showToast('Image not uploaded: server not reachable', 'error');
+      return;
+    }
+    if (!res.ok) {
+      let why = '';
+      try { why = (await res.json()).detail || ''; } catch (_) { /* not JSON */ }
+      showToast('Image not uploaded: ' + (typeof why === 'string' && why ? why : `error ${res.status}`), 'error');
+      return;
+    }
     const { url } = await res.json();
     const caption = ((await promptDialog({ text: 'Image caption (optional)', ok: 'Insert' })) || '')
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -401,8 +411,7 @@ async function uploadAndInsertImage(file) {
     } else {
       editor.chain().focus().setImage({ src: url, alt: '' }).run();
     }
-  };
-  reader.readAsDataURL(file);
+  }
 }
 
 // ── Image caption — click figcaption to edit ─────────────────────────────────

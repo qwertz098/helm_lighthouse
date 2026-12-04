@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse
 
 from ..config import get_config
 from ..db import get_db
+from ..security import check_zip_size, read_upload
 from ..services.fsutil import atomic_write_bytes, atomic_write_text, spawn
 from ..services.issue_index import upsert_issue
 from ..services.issue_store import ISSUE_MD, _build_frontmatter, _parse_issue_md, is_safe_id
@@ -93,10 +94,11 @@ async def receive_issue(
     await _check_auth(request, db, provided_site_id=site_id)
 
     cfg = get_config()
-    data = await zip_file.read()
+    data = await read_upload(zip_file)
 
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            check_zip_size(zf)
             meta, body = _parse_issue_md(zf.read(ISSUE_MD).decode("utf-8"))
             other_files = {n: zf.read(n) for n in zf.namelist() if n != ISSUE_MD}
     except (zipfile.BadZipFile, KeyError, UnicodeDecodeError):
