@@ -52,7 +52,7 @@
 
   <!-- ── Metadata (multi-column) ── -->
   <div class="card">
-    <div class="card-body" style="display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1fr{% if sites %} 1fr{% endif %};gap:14px;align-items:end">
+    <div class="card-body meta-grid">
 
       <div class="form-group">
         <label class="form-label">Title</label>
@@ -359,8 +359,8 @@ document.getElementById('toolbar').addEventListener('click', e => {
   else if (a === 'codeBlock')   editor.chain().focus().toggleCodeBlock().run();
   else if (a === 'hr')     editor.chain().focus().setHorizontalRule().run();
   else if (a === 'link') {
-    const url = prompt('Enter URL:');
-    if (url) editor.chain().focus().setLink({ href: url }).run();
+    promptDialog({ text: 'Link URL', value: editor.getAttributes('link').href || '', placeholder: 'https://…' })
+      .then(url => { if (url) editor.chain().focus().setLink({ href: url }).run(); });
   }
   else if (a === 'image')  document.getElementById('img-upload').click();
 });
@@ -391,7 +391,8 @@ async function uploadAndInsertImage(file) {
     const res = await fetch(`/issues/${ISSUE_ID}/images`, { method: 'POST', body: fd });
     if (!res.ok) return;
     const { url } = await res.json();
-    const caption = prompt('Image caption (optional):') || '';
+    const caption = ((await promptDialog({ text: 'Image caption (optional)', ok: 'Insert' })) || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     // Insert as figure with figcaption via raw HTML, or plain img if no caption
     if (caption) {
       editor.chain().focus().insertContent(
@@ -632,7 +633,7 @@ function buildRaw() {
 
 function applyRaw(raw) {
   const match = raw.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
-  if (!match) { alert('Could not parse — must start with ---\\nfront-matter\\n---'); return; }
+  if (!match) { showToast('Could not read the text: it must start with a --- front-matter block', 'error'); return; }
   const fm = match[1];
   const body = match[2].trim();
   const get = key => { const m = fm.match(new RegExp(`^${key}:\\s*(.+)$`, 'm')); return m ? m[1].trim() : ''; };

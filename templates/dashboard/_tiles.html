@@ -100,6 +100,11 @@
 
       <!-- ── Details (collapsed by default) ── -->
       <div class="tile-details" id="details-{{ tile.id }}" style="display:none">
+        {# phones: the details cover the tile, so they bring their own title and close button #}
+        <div class="tile-details-head">
+          <strong>{{ tile.name }}</strong>
+          <button type="button" class="tile-btn" data-action="details" title="Close" aria-label="Close">✕</button>
+        </div>
         <form hx-put="/dashboard/entries/{{ tile.id }}"
               hx-target="#tiles-container"
               hx-encoding="application/x-www-form-urlencoded"
@@ -187,7 +192,7 @@
             <button type="button" class="btn btn-danger btn-sm"
                     hx-delete="/dashboard/entries/{{ tile.id }}"
                     hx-target="#tiles-container"
-                    hx-confirm="Delete tile '{{ tile.name }}'? This cannot be undone.">Delete</button>
+                    hx-confirm="Delete tile '{{ tile.name }}'?&#10;&#10;This cannot be undone.">Delete</button>
           </div>
         </form>
       </div>

@@ -316,7 +316,112 @@ textarea.form-control { resize: vertical; }
 .view-btn.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 
 /* ── Confirm dialog (hx-confirm) ─────────────────────────────────────────── */
-.confirm-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: flex; align-items: center; justify-content: center; z-index: 1100; }
-.confirm-dialog { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-float, var(--shadow)); padding: 18px 20px; max-width: 420px; width: calc(100% - 32px); }
-.confirm-text { margin-bottom: 16px; overflow-wrap: anywhere; }
-.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* Confirmation / input dialog (confirmDialog(), promptDialog() in app.js) — as in OPC2Influx */
+.confirm-dlg {
+  border: 1px solid var(--border); border-radius: 8px; padding: 20px; max-width: 460px; width: calc(100% - 32px);
+  background: var(--surface); color: var(--text); box-shadow: 0 12px 40px rgba(0, 0, 0, .25);
+  margin: auto; inset: 0;        /* centred: the page's reset takes the dialog's own margin away */
+}
+.confirm-dlg::backdrop { background: rgba(0, 0, 0, .4); }
+.confirm-dlg-text { margin: 0 0 8px; font-weight: 600; overflow-wrap: anywhere; }
+.confirm-dlg-more { margin: 0 0 8px; font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.confirm-dlg-more:empty { display: none; }
+.confirm-dlg .form-control { width: 100%; }
+.confirm-dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+/* Toast (showToast() in app.js) */
+.toast { position: fixed; bottom: 20px; right: 20px; z-index: 1200; max-width: min(340px, calc(100vw - 32px)); padding: 10px 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); box-shadow: var(--shadow-float, 0 8px 24px rgba(0,0,0,.18)); font-size: 13px; overflow-wrap: anywhere; opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .2s, transform .2s; }
+.toast.show { opacity: 1; transform: none; }
+.toast-error { border-color: var(--bad-line); background: var(--bad-soft); color: var(--bad); }
+.toast-ok { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+
+/* ── Form grids (were inline styles; classes so that they can adapt) ───────── */
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.form-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: end; }
+.form-grid-auto { grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+.lh-row { display: grid; grid-template-columns: 1fr 2fr 2fr auto; gap: 8px; align-items: center; }
+.meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px; align-items: end; }
+.meta-grid > :first-child { grid-column: span 2; }   /* the title */
+.settings-stack { display: flex; flex-direction: column; gap: 20px; max-width: 760px; }
+.navbar-toggle { display: none; }
+.tile-details-head { display: none; }
+
+/* ── Responsive ──────────────────────────────────────────────────────────────
+   Desktop is the layout above. Tablets (<= 900 px) lose the side-by-side
+   layouts, phones (<= 640 px) get a menu button, one-column forms, stacked
+   lists and controls that are large enough for a finger. */
+img, video, canvas { max-width: 100%; }
+.card { min-width: 0; }
+.table-scroll, .preview-md { overflow-x: auto; }
+
+@media (max-width: 900px) {
+  .app-main { padding: 16px; }
+  .editor-layout, .doc-browser { grid-template-columns: minmax(0, 1fr); }
+  .meta-panel .card { position: static; }
+  .form-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lh-row { grid-template-columns: 1fr 1fr auto; }
+  .lh-row > :first-child { grid-column: 1 / -1; }
+  .preview-frame { height: 70vh; }
+}
+
+@media (max-width: 640px) {
+  .navbar { padding: 0 12px; gap: 8px; }
+  .navbar-brand { margin-right: 0; }
+  .navbar-toggle { display: inline-flex; align-items: center; justify-content: center; margin-left: auto; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; }
+  .navbar-links { display: none; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column; align-items: stretch; gap: 2px; padding: 8px 12px 12px; background: var(--surface); border-bottom: 1px solid var(--border); box-shadow: var(--shadow-float, 0 8px 24px rgba(0,0,0,.18)); }
+  .navbar.nav-open .navbar-links { display: flex; }
+  .nav-link { padding: 11px 12px; font-size: 15px; }
+  .nav-divider { width: auto; height: 1px; margin: 4px 0; }
+
+  .app-main { padding: 12px; }
+  .page-title { font-size: 18px; }
+  .card-body { padding: 12px; }
+
+  /* forms: one column, and 16 px text so that iOS does not zoom into a focused field */
+  .form-grid, .form-grid-4, .form-grid-auto { grid-template-columns: minmax(0, 1fr); }
+  .form-grid > *, .meta-grid > * { grid-column: auto !important; }
+  .meta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .meta-grid > :first-child { grid-column: 1 / -1 !important; }
+  .form-control, #tag-text-input { font-size: 16px; }
+  .btn { min-height: 38px; }
+  .btn-sm, .btn-xs { min-height: 34px; }
+
+  /* issue list: title on its own line, badges and delete below */
+  .issue-row { grid-template-columns: auto auto 1fr; gap: 8px 10px; padding: 12px; }
+  .issue-row > :first-child { grid-column: 1 / -1; min-width: 0; }
+  .issue-row > .btn { justify-self: end; }
+  .issue-meta { flex-wrap: wrap; }
+  .filter-bar { gap: 8px; padding: 10px 12px; }
+  .filter-bar > * { flex: 1 1 130px; min-width: 0; }
+  .filter-bar .form-control, .filter-search { min-width: 0 !important; width: 100%; }
+
+  /* editor */
+  .editor-toolbar { flex-wrap: nowrap; overflow-x: auto; padding: 6px 8px; }
+  .toolbar-btn { padding: 8px 10px; flex-shrink: 0; }
+  .toolbar-sep { flex-shrink: 0; }
+
+  /* files */
+  .file-row { flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px; }
+  .file-name { flex: 1 1 60%; min-width: 0; overflow-wrap: anywhere; }
+
+  /* dashboard: two tiles side by side; the details open as a sheet over the page */
+  .tile-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .tile-header { padding: 8px; gap: 6px; }
+  .tile-btn { padding: 8px; }
+  .link-thumb-wrap { min-height: 96px; }
+  .tile.details-open { z-index: 200; }
+  .tile-details { position: fixed; top: 60px; left: 8px; right: 8px; bottom: auto; max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); overflow-y: auto; border-top: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-float, 0 8px 24px rgba(0,0,0,.25)); }
+
+  .tile-details-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 10px; font-size: 15px; }
+  .tile-details-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile-details-head .tile-btn { font-size: 18px; padding: 8px 10px; }
+  .toast { left: 12px; right: 12px; bottom: 12px; max-width: none; }
+  .confirm-dlg { padding: 16px; }
+  .confirm-dlg-actions .btn { flex: 1; justify-content: center; }
+}
+
+/* touch: nothing depends on hover, and the drag handle is easy to hit */
+@media (hover: none) {
+  .link-thumb-overlay { display: none; }
+  .tile-drag { padding: 6px 4px; margin: -6px -2px; font-size: 16px; color: var(--muted); }
+}
