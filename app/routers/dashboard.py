@@ -5,9 +5,8 @@ import time
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response
-from pydantic import BaseModel
+from ..web import File, Form, HTTPException, Request, Router, UploadFile
+from starlette.responses import FileResponse, HTMLResponse, Response
 
 from ..config import get_config
 from ..services.fsutil import spawn
@@ -22,7 +21,7 @@ from ..services.dashboard_store import (
     update_entry,
 )
 
-router = APIRouter(prefix="/dashboard")
+router = Router(prefix="/dashboard")
 
 _FAIL_TTL = 300              # retry unreachable devices after 5 min
 _PAGE_TTL = 60               # the icon and the preview of a tile share one fetch of its page
@@ -482,14 +481,14 @@ async def edit_entry(
     return _tiles(request, entries)
 
 
-class _OrderItem(BaseModel):
-    id: str
-    group: str
-
-
 @router.post("/order", status_code=204)
-async def save_order(items: list[_OrderItem]):
-    """Persist drag & drop order; the page already shows it, so nothing is re-rendered."""
-    reorder(_path(), [(i.id, i.group) for i in items])
+async def save_order(request: Request):
+    """Persist drag & drop order; the page already shows it, so nothing is re-rendered.
+    Body: [{"id": …, "group": …}, …] in display order."""
+    try:
+        order = [(str(i["id"]), str(i["group"])) for i in await request.json()]
+    except Exception:
+        raise HTTPException(422, "Expected a list of {id, group}")
+    reorder(_path(), order)
     _schedule_push()
     return Response(status_code=204)

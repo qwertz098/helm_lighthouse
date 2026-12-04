@@ -6,8 +6,8 @@ import uuid
 from datetime import date
 from pathlib import Path
 
-from fastapi import APIRouter, Form, Request, UploadFile, File, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from ..web import File, Form, HTTPException, Request, Router, UploadFile
+from starlette.responses import HTMLResponse, JSONResponse, Response
 
 from ..config import get_config
 from ..db import get_db
@@ -22,7 +22,7 @@ from ..services.issue_index import (
     upsert_issue,
 )
 
-router = APIRouter(prefix="/issues")
+router = Router(prefix="/issues")
 log = logging.getLogger(__name__)
 
 
@@ -126,7 +126,7 @@ async def list_issues(
 
 @router.post("/new", response_class=HTMLResponse)
 async def create_issue(request: Request, template_id: str = Form(""), report: str = Form("")):
-    from fastapi.responses import RedirectResponse
+    from starlette.responses import RedirectResponse
     cfg = get_config()
 
     if template_id:

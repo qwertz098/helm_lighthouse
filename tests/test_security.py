@@ -3,39 +3,46 @@ import io
 import zipfile
 
 import pytest
-from fastapi import FastAPI, File, Form, Request, UploadFile
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.routing import Mount
 from starlette.testclient import TestClient
 
-from app import config, security
+from app import config, security, web
+from app.web import File, Form, Request, UploadFile
 from app.services import doc_store
+
+
+def _app(router, *middleware):
+    return Starlette(routes=router.routes, exception_handlers={web.HTTPException: web.error_response},
+                     middleware=[Middleware(m) for m in middleware])
 
 
 @pytest.fixture
 def client(monkeypatch):
     cfg = config.Config(max_upload_mb=1, trusted_origins=["https://portal.example.com/"])
     monkeypatch.setattr(config, "_config", cfg)
-    app = FastAPI()
-    app.add_middleware(security.RequestGuard)
+    router = web.Router()
 
-    @app.post("/save")
-    @app.post("/api/sync/issues")
-    @app.get("/save")
+    @router.post("/save")
+    @router.post("/api/sync/issues")
+    @router.get("/save")
     async def save():
         return {"ok": True}
 
-    @app.post("/upload")
+    @router.post("/upload")
     async def upload(file: UploadFile = File(...)):
         return {"size": len(await security.read_upload(file, 1000))}
 
-    @app.post("/raw")
+    @router.post("/raw")
     async def raw(request: Request):
         return {"size": len(await security.read_body(request, 1000))}
 
-    @app.post("/form")
+    @router.post("/form")
     async def form(text: str = Form("")):
         return {"size": len(text)}
 
-    c = TestClient(app, base_url="http://helm.local:8081")
+    c = TestClient(_app(router, security.RequestGuard), base_url="http://helm.local:8081")
     c.cfg = cfg
     return c
 
@@ -143,9 +150,8 @@ def test_extract_zip_is_all_or_nothing_and_merges_into_existing_folders(tmp_path
 
 def test_static_files_are_versioned_cached_and_compressed():
     from app import assets
-    app = FastAPI()
-    app.add_middleware(assets.CompressMiddleware)
-    app.mount("/static", assets.CachedStaticFiles(directory="static"))
+    app = Starlette(routes=[Mount("/static", assets.CachedStaticFiles(directory="static"))],
+                    middleware=[Middleware(assets.CompressMiddleware)])
     c = TestClient(app)
 
     url = assets.asset("style.css")
@@ -157,3 +163,58 @@ def test_static_files_are_versioned_cached_and_compressed():
     # a range refers to the file's own bytes: never compressed
     r = c.get("/static/style.css", headers={"Accept-Encoding": "gzip", "Range": "bytes=0-9"})
     assert r.status_code == 206 and "content-encoding" not in r.headers and len(r.content) == 10
+
+
+# ── app.web: parameters of route functions ────────────────────────────────────
+
+def test_route_parameters_are_filled_from_path_query_form_and_files():
+    router = web.Router(prefix="/things")
+
+    @router.post("/{thing_id}/save")
+    async def save(request: Request, thing_id: str, page: int = 1, flag: bool = False,
+                   title: str = Form("untitled"), port: int = Form(587), names: list[str] = Form(default=[]),
+                   file: UploadFile | None = File(None)):
+        return {"id": thing_id, "page": page, "flag": flag, "title": title, "port": port, "names": names,
+                "file": file.filename if file else None, "method": request.method}
+
+    @router.post("/need")
+    async def need(name: str = Form(...)):
+        return {"name": name}
+
+    @router.delete("/{thing_id}", status_code=204)
+    async def remove(thing_id: str):
+        if thing_id == "missing":
+            raise web.HTTPException(404, "No such thing")
+
+    c = TestClient(_app(router))
+    assert c.post("/things/a1/save").json() == {
+        "id": "a1", "page": 1, "flag": False, "title": "untitled", "port": 587, "names": [], "file": None, "method": "POST"}
+    r = c.post("/things/a1/save?page=3&flag=true", data={"title": "T", "port": "25", "names": ["x", "y"]},
+               files={"file": ("f.txt", b"data")})
+    assert r.json() == {"id": "a1", "page": 3, "flag": True, "title": "T", "port": 25, "names": ["x", "y"],
+                        "file": "f.txt", "method": "POST"}
+    # a field left empty in the form takes the default; a wrong number is refused
+    assert c.post("/things/a1/save", data={"title": "", "port": ""}).json()["port"] == 587
+    assert c.post("/things/a1/save", data={"port": "abc"}).status_code == 422
+    assert c.post("/things/a1/save?page=x").status_code == 422
+    assert c.post("/things/need").status_code == 422
+    assert c.post("/things/need", data={"name": ""}).status_code == 422
+    assert c.post("/things/need", data={"name": "n"}).json() == {"name": "n"}
+    assert c.delete("/things/a1").status_code == 204
+    r = c.delete("/things/missing")
+    assert r.status_code == 404 and r.json() == {"detail": "No such thing"}
+
+
+def test_config_from_yaml_values():
+    cfg = config._from_dict(config.Config, {
+        "port": "8081", "sync_interval_minutes": 2, "disable_notifications": "true", "issues_dir": "x/issues",
+        "smtp": {"port": "25", "to_addresses": ["a@b"], "tls": False}, "site_id": None, "unknown": 1,
+        "lighthouses": [{"name": "LH", "url": "http://lh", "token": "t"}], "tile_areas": {"meters": ["m1"]},
+    })
+    assert (cfg.port, cfg.sync_interval_minutes, cfg.disable_notifications) == (8081, 2.0, True)
+    assert cfg.issues_dir.name == "issues" and cfg.site_id == ""
+    assert (cfg.smtp.port, cfg.smtp.to_addresses, cfg.smtp.tls, cfg.smtp.host) == (25, ["a@b"], False, "mail.gmx.net")
+    assert cfg.lighthouses[0].url == "http://lh" and cfg.tile_areas == {"meters": ["m1"]}
+    assert config.Config().lighthouses is not config.Config().lighthouses
+    with pytest.raises(ValueError):
+        config._from_dict(config.Config, {"port": "eighty"})

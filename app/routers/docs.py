@@ -1,7 +1,7 @@
 ﻿from ..templates import templates
 import html
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from ..web import File, Form, HTTPException, Request, Router, UploadFile
+from starlette.responses import FileResponse, HTMLResponse, Response
 
 from ..config import get_config
 from ..security import read_upload, upload_limit
@@ -15,7 +15,7 @@ from ..services.doc_store import (
 )
 from ..services.markdown_render import render_markdown
 
-router = APIRouter(prefix="/files")
+router = Router(prefix="/files")
 
 def _decode_text(data: bytes, cut: bool = False) -> str:
     """Text files are not always UTF-8: files written by Windows tools are usually

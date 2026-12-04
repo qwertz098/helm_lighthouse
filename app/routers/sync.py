@@ -8,8 +8,8 @@ import hashlib
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from ..web import File, Form, HTTPException, Request, Router, UploadFile
+from starlette.responses import FileResponse
 
 from ..config import get_config
 from ..db import get_db
@@ -19,7 +19,7 @@ from ..services.issue_index import upsert_issue
 from ..services import issue_store as store
 from ..services.issue_store import is_safe_id, now_iso
 
-router = APIRouter(prefix="/api/sync")
+router = Router(prefix="/api/sync")
 
 
 def hash_token(token: str) -> str:

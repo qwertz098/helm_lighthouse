@@ -149,4 +149,4 @@ Siehe [IXON_DEPLOYMENT.md](IXON_DEPLOYMENT.md) für Cross-Compile und Deployment
 
 ## Tech Stack
 
-FastAPI · Uvicorn · HTMX · Jinja2 · Tiptap · SQLite (aiosqlite) · PyYAML · aiosmtplib
+Starlette · Uvicorn · HTMX · Jinja2 · Tiptap · SQLite (aiosqlite) · PyYAML · aiosmtplib

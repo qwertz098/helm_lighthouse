@@ -7,7 +7,7 @@ import base64
 import secrets
 from urllib.parse import urlsplit
 
-from fastapi import HTTPException, Request, UploadFile
+from .web import HTTPException, Request, UploadFile
 from starlette.datastructures import Headers
 from starlette.responses import PlainTextResponse, Response
 

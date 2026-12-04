@@ -1,11 +1,48 @@
-﻿import os
+﻿import dataclasses
+import os
+import typing
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel
 
 
-class SmtpConfig(BaseModel):
+def _coerce(tp, value):
+    """`value` from YAML or the environment as the type a field declares."""
+    origin = typing.get_origin(tp)
+    if dataclasses.is_dataclass(tp):
+        return value if isinstance(value, tp) else _from_dict(tp, value or {})
+    if origin is list:
+        (item,) = typing.get_args(tp)
+        return [_coerce(item, v) for v in (value or [])]
+    if origin is dict:
+        _, item = typing.get_args(tp)
+        return {str(k): _coerce(item, v) for k, v in (value or {}).items()}
+    if tp is bool:
+        return value.strip().lower() in ("1", "true", "yes", "on") if isinstance(value, str) else bool(value)
+    if tp in (int, float, str, Path):
+        return tp(value)
+    return value
+
+
+def _from_dict(cls, data: dict):
+    """A settings object from a mapping: unknown keys are ignored, empty values
+    (key without value in the YAML) keep the default."""
+    if not isinstance(data, dict):
+        raise ValueError(f"{cls.__name__}: expected a mapping, got {type(data).__name__}")
+    hints = typing.get_type_hints(cls)
+    known = {}
+    for f in dataclasses.fields(cls):
+        if data.get(f.name) is not None:
+            try:
+                known[f.name] = _coerce(hints[f.name], data[f.name])
+            except (TypeError, ValueError, AttributeError) as e:
+                raise ValueError(f"config: {f.name} has an invalid value ({data[f.name]!r}): {e}") from None
+    return cls(**known)
+
+
+@dataclass
+class SmtpConfig:
     enabled: bool = False
     host: str = "mail.gmx.net"
     port: int = 587
@@ -13,10 +50,11 @@ class SmtpConfig(BaseModel):
     username: str = ""
     password: str = ""
     from_address: str = ""
-    to_addresses: list[str] = []
+    to_addresses: list[str] = field(default_factory=list)
 
 
-class NotificationsConfig(BaseModel):
+@dataclass
+class NotificationsConfig:
     base_url: str = "http://localhost:8081"
     trigger_hour: int = 7          # hour of day (0-23) to send emails
     due_tomorrow: bool = True      # alert for issues due the next day
@@ -26,17 +64,19 @@ class NotificationsConfig(BaseModel):
     digest_yearly: bool = False
 
 
-class LighthouseTarget(BaseModel):
+@dataclass
+class LighthouseTarget:
     name: str = ""
     url: str = ""
     token: str = ""
 
 
-class Config(BaseModel):
+@dataclass
+class Config:
     site_name: str = "Helm"
     site_id: str = ""                         # stable UUID, auto-generated on first run
     mode: str = "helm"                       # "helm" | "lighthouse"
-    lighthouses: list[LighthouseTarget] = [] # Helm-side: connected Lighthouse instances
+    lighthouses: list[LighthouseTarget] = field(default_factory=list) # Helm-side: connected Lighthouse instances
     # legacy single-lighthouse fields (migrated on load)
     lighthouse_url: str = ""
     lighthouse_token: str = ""
@@ -52,7 +92,7 @@ class Config(BaseModel):
     # trusted_origins: further addresses under which Helm is reached, e.g. behind a
     # proxy that rewrites the Host header: ["https://helm.example.com"]
     csrf_check: bool = True
-    trusted_origins: list[str] = []
+    trusted_origins: list[str] = field(default_factory=list)
     issues_dir: Path = Path("./data/issues")
     docs_dir: Path = Path("./data/docs")
     db_path: Path = Path("./data/Helm.db")
@@ -60,10 +100,10 @@ class Config(BaseModel):
     report_templates_file: Path = Path("./data/report_templates.yaml")
     host: str = "0.0.0.0"
     port: int = 8080
-    smtp: SmtpConfig = SmtpConfig()
-    notifications: NotificationsConfig = NotificationsConfig()
+    smtp: SmtpConfig = field(default_factory=SmtpConfig)
+    notifications: NotificationsConfig = field(default_factory=NotificationsConfig)
     # group names per dashboard area (Settings › Device areas); missing areas use the defaults
-    tile_areas: dict[str, list[str]] = {}
+    tile_areas: dict[str, list[str]] = field(default_factory=dict)
 
 
 _config: Config | None = None
@@ -183,7 +223,7 @@ def load_config(path: str | None = None, keep_paths: bool = False) -> "Config":
     if data.get("lighthouse_url") and not data.get("lighthouses"):
         data["lighthouses"] = [{"name": "Lighthouse", "url": data["lighthouse_url"], "token": data.get("lighthouse_token", "")}]
 
-    new_config = Config(**data)
+    new_config = _from_dict(Config, data)
     if previous is not None:
         for field in _PATH_FIELDS:
             setattr(new_config, field, getattr(previous, field))

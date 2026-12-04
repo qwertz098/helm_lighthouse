@@ -247,3 +247,11 @@ def test_push_answers_decide_about_the_queue():
     assert [_outcome(s) for s in (200, 201, 409)] == ["ok"] * 3          # 409: the Lighthouse keeps its copy
     assert [_outcome(s) for s in (401, 403, 404, 429, 500, 503)] == ["retry"] * 6
     assert [_outcome(s) for s in (400, 413, 422)] == ["drop"] * 3        # must not block the issues behind it
+
+
+def test_every_change_moves_modified_forward(tmp_path):
+    meta, zp = _new_issue(tmp_path)
+    stamps = [meta["modified"]]
+    for i in range(3):                       # all within the same second
+        stamps.append(issue_store.add_attachment(zp, f"{i}.txt", b"x")["modified"])
+    assert stamps == sorted(set(stamps))

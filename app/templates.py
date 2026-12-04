@@ -2,7 +2,7 @@
 import subprocess
 from pathlib import Path
 
-from fastapi.templating import Jinja2Templates
+from starlette.templating import Jinja2Templates
 
 from .assets import FROZEN, asset as _asset
 from .config import get_config

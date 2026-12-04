@@ -5,8 +5,8 @@ from pathlib import Path
 import yaml
 import secrets
 
-from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from ..web import Form, HTTPException, Request, Router
+from starlette.responses import HTMLResponse
 
 from ..config import get_config, load_config
 from ..db import get_db
@@ -15,7 +15,7 @@ from ..services.issue_index import sync_index
 from ..services.issue_store import archive_dir
 from .sync import hash_token
 
-router = APIRouter(prefix="/settings")
+router = Router(prefix="/settings")
 
 
 def _cfg_path() -> Path:
@@ -272,7 +272,7 @@ async def lighthouse_instances(request: Request):
 
 @router.get("/lighthouse/instances/{site_id}/dashboard")
 async def download_dashboard_backup(site_id: str):
-    from fastapi.responses import FileResponse
+    from starlette.responses import FileResponse
     from .sync import dashboard_backup_path
     db = await get_db()
     async with db.execute(

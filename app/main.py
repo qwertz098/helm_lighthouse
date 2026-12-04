@@ -1,7 +1,10 @@
 ﻿import asyncio
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.responses import JSONResponse, RedirectResponse
+from starlette.routing import Mount
 
 from .assets import CachedStaticFiles, CompressMiddleware
 from .config import load_config, get_config
@@ -12,7 +15,7 @@ from .services.notifier import start_scheduler
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: Starlette):
     cfg = load_config()
     db = await get_db()
     await sync_index(db, cfg.issues_dir)
@@ -52,38 +55,33 @@ except Exception:
 # Must mirror load_config(): the HELM_MODE env var overrides the file
 _is_lighthouse = (_os.environ.get("HELM_MODE") or (_raw or {}).get("mode")) == "lighthouse"
 
-app = FastAPI(title="Helm", lifespan=lifespan)
 from .security import RequestGuard
-# the middleware added last runs first: compression is outermost
-app.add_middleware(RequestGuard)
-app.add_middleware(CompressMiddleware)
-app.mount("/static", CachedStaticFiles(directory="static"), name="static")
-app.include_router(issues.router)
-app.include_router(docs.router)
-app.include_router(settings.router)
+from .web import HTTPException, Router, error_response
+
+root_router = Router()
+
+
+@root_router.get("/")
+async def root():
+    return RedirectResponse("/issues" if _is_lighthouse else "/dashboard")
+
+
+routes = [Mount("/static", CachedStaticFiles(directory="static"), name="static"),
+          *root_router.routes, *issues.router.routes, *docs.router.routes, *settings.router.routes]
+exception_handlers = {HTTPException: error_response}
 
 if not _is_lighthouse:
     from .routers import dashboard as _dashboard
     from .services.dashboard_store import DashboardBroken
-    app.include_router(_dashboard.router)
+    routes += _dashboard.router.routes
 
-    @app.exception_handler(DashboardBroken)
     async def _dashboard_broken(request, exc):
-        from fastapi.responses import JSONResponse
         return JSONResponse({"detail": str(exc)}, status_code=409)
+    exception_handlers[DashboardBroken] = _dashboard_broken
 else:
     from .routers import sync as _sync
-    app.include_router(_sync.router)
+    routes += _sync.router.routes
 
-
-@app.get("/")
-async def root():
-    from fastapi.responses import RedirectResponse
-    try:
-        cfg = get_config()
-        if cfg.mode == "lighthouse":
-            return RedirectResponse("/issues")
-    except Exception:
-        pass
-    return RedirectResponse("/dashboard")
-
+# the first middleware is the outermost: compression, then size / login / origin
+app = Starlette(routes=routes, lifespan=lifespan, exception_handlers=exception_handlers,
+                middleware=[Middleware(CompressMiddleware), Middleware(RequestGuard)])

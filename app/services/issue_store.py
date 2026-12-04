@@ -3,7 +3,7 @@ import io
 import re
 import uuid
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -59,7 +59,9 @@ def _update(zip_path: Path, *, put: dict[str, bytes] | None = None, remove: tupl
     meta = cur_meta if meta is None else meta
     body = cur_body if body is None else body
     if touch:
-        meta["modified"] = now_iso()
+        # strictly later than before, also for two changes within one second: the
+        # sync tells the newer copy from the older one by this value
+        meta["modified"] = max(now_iso(), _a_second_after(cur_meta.get("modified")))
     for name in remove:
         files.pop(name, None)
     files.update(put or {})
@@ -141,6 +143,13 @@ def archive_issue(zip_path: Path) -> None:
         target = archive_dir(zip_path.parent)
         target.mkdir(exist_ok=True)
         zip_path.replace(target / zip_path.name)
+
+
+def _a_second_after(stamp) -> str:
+    try:
+        return (datetime.fromisoformat(str(stamp)) + timedelta(seconds=1)).isoformat(timespec="seconds")
+    except ValueError:
+        return ""
 
 
 def now_iso() -> str:

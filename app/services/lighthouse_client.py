@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 _LEGACY_STATE_FILE = Path("data/.lighthouse_state.json")   # relative to the cwd: outside the Docker volume
 
 _state: dict | None = None
+_push_locks: dict[str, asyncio.Lock] = {}     # issue id -> its push queue
 
 
 def _state_path() -> Path:
@@ -117,11 +118,20 @@ async def _push_issue_to(target, site_id: str, zip_path: Path) -> str:
 async def push_issue(cfg, zip_path: Path) -> None:
     """POST a ZIP to all configured Lighthouse instances; failures are retried later."""
     issue_id = _issue_id(zip_path)
-    for target in _targets(cfg):
-        if not Path(zip_path).exists():
-            return
-        outcome = await _push_issue_to(target, cfg.site_id, zip_path)
-        _mark("pending_push", target.url, issue_id, pending=outcome == "retry")
+    # One push per issue at a time, each sending the file as it is when its turn
+    # comes: two changes in quick succession (picture, then save) would otherwise
+    # travel side by side and the older state could arrive last.
+    lock = _push_locks.setdefault(issue_id, asyncio.Lock())
+    try:
+        async with lock:
+            for target in _targets(cfg):
+                if not Path(zip_path).exists():
+                    return
+                outcome = await _push_issue_to(target, cfg.site_id, zip_path)
+                _mark("pending_push", target.url, issue_id, pending=outcome == "retry")
+    finally:
+        if not lock.locked() and not getattr(lock, "_waiters", None):
+            _push_locks.pop(issue_id, None)
 
 
 async def _push_delete_to(target, site_id: str, issue_id: str) -> bool:
