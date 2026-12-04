@@ -310,7 +310,12 @@ document.body.addEventListener('htmx:afterSwap', e => {
   initSortable(e.detail.target);
   if (!_lastEditedTileId) return;
   const img = document.getElementById('tile-' + _lastEditedTileId)?.querySelector('img.link-thumb');
-  if (img) img.src = img.src.split('&t=')[0] + '&t=' + Date.now();
+  if (img) {
+    // works for /dashboard/bg/<file> (no query yet) as well as for ...?url=...
+    const u = new URL(img.src, location.href);
+    u.searchParams.set('t', Date.now());
+    img.src = u.href;
+  }
   _lastEditedTileId = null;
 });
 </script>

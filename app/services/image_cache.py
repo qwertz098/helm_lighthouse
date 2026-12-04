@@ -121,43 +121,120 @@ def get_or_fetch(url: str) -> Path | None:
         return None
 
 
-def get_preview(url: str) -> Path | None:
-    """Automatic link-tile preview from a device image, cached for a day.
+# ── Automatic link-tile pictures: preview and header icon ─────────────────────
+# The dashboard router downloads a device's images; here they are checked, brought
+# into shape and kept on disk per tile URL. A stored picture is served while it is
+# fresh and also when the device cannot be reached later, so a tile does not lose
+# its picture because a PLC answered too slowly once.
 
-    Devices often use self-signed certificates. A screenshot-like picture (landscape,
-    at least 400 px wide) fills the tile; anything else is a logo or icon and is
-    fitted whole onto a transparent canvas, so nothing is cropped and the tile's own
-    colour shows around it. Images under PREVIEW_MIN px make no preview.
-    """
-    if not url or not url.lower().startswith(("http://", "https://")):
-        return None
-    dest = _preview_path(url)
-    if dest.exists() and time.time() - dest.stat().st_mtime < 24 * 3600:
-        return dest
+FRESH_SECONDS = 24 * 3600
+ICON_SIZE = 64           # header icons are shown at 20 px; 64 is enough for any zoom
+
+
+def preview_path(page_url: str) -> Path:
+    # own key space: previews made by older versions (other layout) are not reused
+    return _cache_dir() / f"{_key('page3:' + page_url)}.png"
+
+
+def icon_paths(page_url: str) -> tuple[Path, Path]:
+    """(PNG, SVG) — an icon is stored as one of the two."""
+    stem = _key("icon1:" + page_url)
+    return _cache_dir() / f"{stem}.icon.png", _cache_dir() / f"{stem}.icon.svg"
+
+
+def is_fresh(path: Path) -> bool:
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Helm/1.0"})
-        with urllib.request.urlopen(req, timeout=8, context=ssl._create_unverified_context()) as resp:
-            data = resp.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
-            return None
+        return time.time() - path.stat().st_mtime < FRESH_SECONDS
+    except OSError:
+        return False
+
+
+def _open(data: bytes) -> Image.Image | None:
+    """Decode image bytes (for an .ico: its largest picture); None if it is no image."""
+    try:
         img = Image.open(io.BytesIO(data))
         img.load()
-        if img.width < PREVIEW_MIN or img.height < PREVIEW_MIN // 2:
-            return None
-        img = img.convert("RGBA")
-        cw, ch = PREVIEW_CANVAS
-        if img.width >= 400 and 1.5 <= img.width / img.height <= 2.2:
-            img = img.resize((cw, round(img.height * cw / img.width)), Image.LANCZOS)
-        else:
-            # logo: fit inside the canvas with a margin, never enlarge more than 2x
-            scale = min((cw - 80) / img.width, (ch - 70) / img.height, 2.0)
-            logo = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS)
-            img = Image.new("RGBA", PREVIEW_CANVAS, (0, 0, 0, 0))
-            img.paste(logo, ((cw - logo.width) // 2, (ch - logo.height) // 2), logo)
-        img.save(dest, "PNG", optimize=True)
-        return dest
+        return img.convert("RGBA")
     except Exception:
         return None
+
+
+def _is_blank(img: Image.Image) -> bool:
+    """Fully transparent or one single colour: nothing to see."""
+    lo, hi = img.getchannel("A").getextrema()
+    if hi == 0:
+        return True
+    return lo == hi and all(a == b for a, b in img.convert("RGB").getextrema())
+
+
+def _trim(img: Image.Image) -> tuple[Image.Image, tuple[int, int, int] | None]:
+    """Cut away an empty border, so a logo with uneven margins ends up centred.
+
+    Returns the trimmed image and the border colour (None for a transparent border
+    or an image without a plain border, i.e. a photo)."""
+    from PIL import ImageChops
+    alpha = img.getchannel("A")
+    if alpha.getextrema()[0] < 255:
+        box = alpha.getbbox()
+        return (img.crop(box) if box else img), None
+    rgb = img.convert("RGB")
+    w, h = rgb.size
+    corners = [rgb.getpixel(p) for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
+    if any(max(c[i] for c in corners) - min(c[i] for c in corners) > 12 for i in range(3)):
+        return img, None
+    bg = corners[0]
+    diff = ImageChops.difference(rgb, Image.new("RGB", rgb.size, bg)).convert("L")
+    box = diff.point(lambda v: 255 if v > 16 else 0).getbbox()
+    if box and box[2] - box[0] >= 8 and box[3] - box[1] >= 8:
+        img = img.crop(box)
+    return img, bg
+
+
+def make_preview(data: bytes) -> bytes | None:
+    """Tile preview (PNG, always PREVIEW_CANVAS) from a page's preview image or large
+    icon; None if `data` is no usable image.
+
+    A screenshot-like picture (opaque, landscape, at least 400 px wide) fills the
+    canvas. Anything else is a logo or icon: its empty border is cut off and it is
+    fitted whole into the middle of the canvas, on its own background colour or on
+    transparency, so nothing is cropped and nothing sits in a corner."""
+    from PIL import ImageOps
+    img = _open(data)
+    if img is None or img.width < PREVIEW_MIN or img.height < PREVIEW_MIN // 2 or _is_blank(img):
+        return None
+    cw, ch = PREVIEW_CANVAS
+    opaque = img.getchannel("A").getextrema()[0] == 255
+    if opaque and img.width >= 400 and 1.5 <= img.width / img.height <= 2.2:
+        out = ImageOps.fit(img, PREVIEW_CANVAS, Image.LANCZOS, centering=(0.5, 0.5))
+    else:
+        logo, bg = _trim(img)
+        # fit inside the canvas with a margin, never enlarge more than 2x
+        scale = min((cw - 80) / logo.width, (ch - 70) / logo.height, 2.0)
+        logo = logo.resize((max(1, round(logo.width * scale)), max(1, round(logo.height * scale))), Image.LANCZOS)
+        out = Image.new("RGBA", PREVIEW_CANVAS, (*bg, 255) if bg else (0, 0, 0, 0))
+        out.paste(logo, ((cw - logo.width) // 2, (ch - logo.height) // 2), logo)
+    buf = io.BytesIO()
+    out.save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
+def make_icon(data: bytes) -> tuple[bytes, str] | None:
+    """Header icon from whatever a device delivers as its favicon: (bytes, "png" | "svg"),
+    or None if it is no usable image.
+
+    The content decides, not the Content-Type header: embedded web servers often
+    send .ico files as application/octet-stream, or an HTML error page as an icon."""
+    head = data[:4096].lstrip().lower()
+    if head.startswith((b"<?xml", b"<svg", b"<!doctype svg")) and b"<svg" in head:
+        return data, "svg"
+    img = _open(data)
+    if img is None or min(img.size) < 8 or _is_blank(img):
+        return None
+    if max(img.size) > ICON_SIZE:
+        img.thumbnail((ICON_SIZE, ICON_SIZE), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, "PNG", optimize=True)
+    return buf.getvalue(), "png"
 
 
 def invalidate(url: str) -> None:

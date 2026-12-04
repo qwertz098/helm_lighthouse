@@ -244,16 +244,19 @@ textarea.form-control { resize: vertical; }
 .tile-preview { flex: 1; min-height: 100px; display: flex; align-items: center; justify-content: center; background: var(--panel); overflow: hidden; }
 .camera-stream { width: 100%; height: 140px; object-fit: cover; cursor: zoom-in; display: block; }
 .stream-error { color: var(--muted); font-size: 12px; padding: 16px; text-align: center; }
-.link-thumb-wrap { position: relative; display: block; width: 100%; min-height: 140px; align-self: stretch; overflow: hidden; background: var(--panel); }  /* fills the tile when a neighbour in the row is taller */
-.link-thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; transition: opacity 0.2s; }
-.link-thumb-wrap:hover .link-thumb { opacity: 0.85; }
-.link-thumb-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 600; font-size: 13px; opacity: 0; transition: opacity 0.2s; background: rgba(255,255,255,.5); }
+.link-thumb-wrap { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; min-height: 140px; align-self: stretch; overflow: hidden; background: var(--panel); }  /* fills the tile when a neighbour in the row is taller */
+/* The picture lies over the fallback and only becomes visible once it has loaded: no empty or broken tile while a slow device answers */
+.link-thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; opacity: 0; transition: opacity 0.2s; }
+.link-thumb-auto { object-fit: contain; object-position: center; }  /* automatic previews are shown whole */
+.link-thumb-wrap.thumb-loaded .link-thumb { opacity: 1; }
+.link-thumb-wrap.thumb-loaded:hover .link-thumb { opacity: 0.85; }
+.link-thumb-overlay { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; color: var(--accent); font-weight: 600; font-size: 13px; opacity: 0; transition: opacity 0.15s; pointer-events: none; }
 .link-thumb-wrap:hover .link-thumb-overlay { opacity: 1; }
-.link-thumb-fallback { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; pointer-events: none; }
-.link-thumb-wrap.thumb-failed .link-thumb-fallback { display: flex; }
-.link-thumb-overlay { pointer-events: none; }
-.link-thumb-wrap.thumb-failed .link-thumb-overlay { display: none; }
-.link-thumb-wrap.thumb-failed:hover .link-thumb-overlay { display: flex; opacity: 1; }
+.link-thumb-wrap.thumb-loaded .link-thumb-overlay { align-items: center; padding-bottom: 0; }
+.link-thumb-fallback { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; pointer-events: none; }
+.link-thumb-wrap.thumb-loaded .link-thumb-fallback { display: none; }
+.link-thumb-url { max-width: 100%; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-header .tile-icon[hidden] { display: none; }
 .paste-zone { padding: 10px; border: 2px dashed var(--accent); border-radius: var(--radius); background: var(--accent-soft); color: var(--accent); font-size: 12px; text-align: center; outline: none; caret-color: transparent; }
 /* Details float over the tiles below instead of stretching the whole grid row */
 .tile { position: relative; }

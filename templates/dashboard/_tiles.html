@@ -10,23 +10,24 @@
       <!-- ── Header row ── -->
       <div class="tile-header">
         <span class="tile-drag" title="Verschieben">⠿</span>
-        {% if tile.icon %}
-          <img class="tile-icon" src="{{ tile.icon | safe_url }}" alt="" onerror="this.style.display='none'">
-        {% elif tile.type == 'camera' %}
+        {# The area's icon shows at once. A custom icon or the device's own one (fetched by
+           Helm; most OT devices have none) replaces it only when it has really loaded. #}
+        {% set live_icon = (tile.icon | safe_url) if tile.icon else ('/dashboard/favicon?url=' ~ (tile_url | urlencode)) if tile.type == 'link' else '' %}
+        {% if not tile.icon and tile.type == 'camera' %}
           <span class="tile-icon-emoji">📷</span>
-        {% elif tile.type == 'video' %}
+        {% elif not tile.icon and tile.type == 'video' %}
           <span class="tile-icon-emoji">🎬</span>
-        {% elif tile.type == 'chart' %}
+        {% elif not tile.icon and tile.type == 'chart' %}
           <span class="tile-icon-emoji">📊</span>
-        {% elif tile.type == 'vnc' %}
-          <span class="tile-icon-emoji">🖥️</span>
-        {% elif tile.type == 'rdp' %}
+        {% elif not tile.icon and tile.type in ('vnc', 'rdp') %}
           <span class="tile-icon-emoji">🖥️</span>
         {% else %}
-          {# the device's own icon (fetched by Helm); most OT devices have none: then the area's icon #}
-          {% set area_icon = '/static/area-' ~ tile_area(tile) ~ '.svg' %}
-          <img class="tile-icon" src="/dashboard/favicon?url={{ tile_url | urlencode }}"
-               alt="" onerror="this.onerror=null;this.src='{{ area_icon }}'">
+          <img class="tile-icon" src="/static/area-{{ tile_area(tile) }}.svg" alt="">
+          {% if live_icon %}
+          <img class="tile-icon" src="{{ live_icon }}" alt="" hidden
+               onload="if(this.naturalWidth===1){this.remove()}else{this.previousElementSibling.remove();this.hidden=false}"
+               onerror="this.remove()">
+          {% endif %}
         {% endif %}
         <a class="tile-name" href="{{ tile_url }}" target="_blank" rel="noopener">{{ tile.name }}</a>
         <div class="tile-actions">
@@ -79,17 +80,19 @@
           </div>
         {% else %}
           <a href="{{ tile_url }}" target="_blank" rel="noopener" class="link-thumb-wrap">
-            <img class="link-thumb"
-                 src="{% if (tile.bg_image or '').startswith('/dashboard/bg/') %}{{ tile.bg_image }}{% elif tile.bg_image %}/dashboard/tile-bg?url={{ tile.bg_image | urlencode }}{% else %}/dashboard/og-image?url={{ tile_url | urlencode }}{% endif %}"
-                 alt="{{ tile.name }}"
-                 loading="lazy"
-                 onerror="this.closest('.link-thumb-wrap').classList.add('thumb-failed');this.remove()">
+            {# The fallback is what the tile shows until (and unless) a picture has loaded #}
             <div class="link-thumb-fallback">
               <img src="/static/area-{{ tile_area(tile) }}.svg" alt="" style="width:48px;height:48px;flex-shrink:0">
-              <span style="font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+              <span class="link-thumb-url">
                 {{ tile_url | replace('https://', '') | replace('http://', '') | truncate(30, True, '…') }}
               </span>
             </div>
+            {# own picture: fills the tile; automatic preview: shown whole, never cropped #}
+            <img class="link-thumb{% if not tile.bg_image %} link-thumb-auto{% endif %}"
+                 src="{% if (tile.bg_image or '').startswith('/dashboard/bg/') %}{{ tile.bg_image }}{% elif tile.bg_image %}/dashboard/tile-bg?url={{ tile.bg_image | urlencode }}{% else %}/dashboard/og-image?url={{ tile_url | urlencode }}{% endif %}"
+                 alt="" loading="lazy"
+                 onload="if(this.naturalWidth>1){this.parentNode.classList.add('thumb-loaded')}else{this.remove()}"
+                 onerror="this.parentNode.classList.remove('thumb-loaded');this.remove()">
             <span class="link-thumb-overlay">↗ Open</span>
           </a>
         {% endif %}
