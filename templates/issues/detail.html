@@ -206,13 +206,17 @@ function mdToHtml(md) {
   const hold = html => '\u0000' + (held.push(html) - 1) + '\u0000';
   const release = s => s.replace(/\u0000(\d+)\u0000/g, (_, n) => release(held[+n]));
 
+  // A link or image target is an address and nothing else: no parked piece inside
+  // it (that would put markup into the attribute) and no script scheme
+  const target = t => !t.includes('\u0000') && /^(https?:|mailto:|\/|#|[^:]*$)/i.test(t);
+
   const inline = text => {
     let s = esc(text);
     s = s.replace(/`([^`]+)`/g, (_, code) => hold('<code>' + code + '</code>'));
     // an escaped character is that character, never markup
     s = s.replace(/\\(&amp;|&lt;|&gt;|&quot;|[\\`*_{}\[\]()#+\-.!~|])/g, (_, ch) => hold(ch));
-    s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, src) => hold(`<img src="${src}" alt="${alt}">`));
-    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => hold(`<a href="${href}">`) + label + '</a>');
+    s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, src) => target(src) ? hold(`<img src="${src}" alt="${alt}">`) : m);
+    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, href) => target(href) ? hold(`<a href="${href}">`) + label + '</a>' : m);
     s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/__(.+?)__/g, '<strong>$1</strong>');
     s = s.replace(/\*(.+?)\*/g, '<em>$1</em>');
     s = s.replace(/(^|[^\w])_(.+?)_(?!\w)/g, '$1<em>$2</em>');

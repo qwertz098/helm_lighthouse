@@ -12,6 +12,7 @@ from ..config import get_config, load_config
 from ..db import get_db
 from ..services.fsutil import content_disposition
 from ..services.issue_index import sync_index
+from ..services.issue_store import archive_dir
 from .sync import hash_token
 
 router = APIRouter(prefix="/settings")
@@ -47,7 +48,7 @@ async def manual_sync(request: Request):
 
 
 def _archive_dir() -> Path:
-    return Path(get_config().issues_dir) / "archive"
+    return archive_dir(get_config().issues_dir)
 
 
 @router.get("/archive", response_class=HTMLResponse)

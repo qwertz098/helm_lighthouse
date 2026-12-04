@@ -19,17 +19,23 @@ COPY app/ ./app/
 COPY templates/ ./templates/
 COPY static/ ./static/
 
+# Scripts and styles are compressed once here, not for every request (app/assets.py)
+RUN find static -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' \) -exec gzip -k -9 {} +
+
 RUN mkdir -p /data/issues /data/docs
 
 EXPOSE 8080
 
+# HELM_FROZEN: the app files in the image never change, so nothing is checked on disk
+# per request (templates, static file versions).
 # MALLOC_ARENA_MAX: glibc otherwise keeps a malloc arena per thread, which costs
 # RAM on small devices for no gain in this mostly single-threaded app
 ENV APP_HOST=0.0.0.0 \
     APP_PORT=8080 \
     APP_CONFIG=/data/config.yaml \
     PYTHONPATH=/app \
-    MALLOC_ARENA_MAX=2
+    MALLOC_ARENA_MAX=2 \
+    HELM_FROZEN=1
 
 VOLUME ["/data"]
 

@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from ..config import get_config
 from ..db import get_db
-from ..security import IMAGE_MAX_BYTES, SIGNATURE_MAX_BYTES, read_upload
+from ..security import IMAGE_MAX_BYTES, SIGNATURE_MAX_BYTES, read_body, read_upload
 from ..services import issue_store as store
 from ..services.fsutil import content_disposition, spawn
 from ..services.lighthouse_client import push_issue, push_delete
@@ -35,8 +35,7 @@ def _zip_path(issue_id: str) -> Path:
 
 def _require_unsigned(zip_path: Path) -> None:
     """A signed report is locked: neither its text nor its files may change."""
-    meta, _ = store.read_issue(zip_path)
-    if meta.get("signed_at"):
+    if store.is_signed(zip_path):
         raise HTTPException(403, "Issue is signed and locked")
 
 
@@ -369,19 +368,13 @@ async def sign_issue(request: Request, issue_id: str):
     if meta.get("type") != "report":
         raise HTTPException(400, "Only report issues can be signed")
 
-    length = request.headers.get("content-length", "")
-    if length.isdigit() and int(length) > SIGNATURE_MAX_BYTES:
-        raise HTTPException(413, "Signature image is too large")
-    png_bytes = await request.body()
+    png_bytes = await read_body(request, SIGNATURE_MAX_BYTES)
     if not png_bytes:
         raise HTTPException(400, "No signature data")
-    if len(png_bytes) > SIGNATURE_MAX_BYTES:
-        raise HTTPException(413, "Signature image is too large")
     if not png_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
         raise HTTPException(400, "Signature must be a PNG image")
 
-    from datetime import datetime, timezone
-    meta["signed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    meta["signed_at"] = store.now_iso()
 
     # The PDF is built before anything is stored. If it fails the report is still
     # signed (the signature must not get lost), but the failure is logged and
@@ -392,6 +385,14 @@ async def sign_issue(request: Request, issue_id: str):
         pdf_bytes = await build_issue_pdf(meta, body, png_bytes, get_config().site_name)
     except Exception:
         log.exception("Signed report %s: building report.pdf failed", issue_id)
+
+    # Building the PDF takes a moment in which the report may have been saved or
+    # signed from another tab: then this PDF and this metadata are no longer its state.
+    now_meta, _ = store.read_issue(zip_path)
+    if now_meta.get("signed_at"):
+        raise HTTPException(403, "Already signed")
+    if now_meta.get("modified") != meta.get("modified"):
+        raise HTTPException(409, "The report was changed while it was being signed. Reload the page and sign again.")
 
     # signature, signed_at and report.pdf in one write of the ZIP
     meta = store.sign(zip_path, meta, png_bytes, pdf_bytes)
@@ -406,9 +407,7 @@ async def delete_issue(issue_id: str):
         meta, _ = store.read_issue(zip_path)
         if meta.get("type") == "report":
             raise HTTPException(403, "Report issues cannot be deleted")
-        archive_dir = zip_path.parent / "archive"
-        archive_dir.mkdir(exist_ok=True)
-        zip_path.replace(archive_dir / zip_path.name)
+        store.archive_issue(zip_path)
     db = await get_db()
     await delete_issue_from_index(db, issue_id)
     spawn(push_delete(get_config(), issue_id))

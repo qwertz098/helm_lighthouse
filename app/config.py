@@ -109,6 +109,11 @@ def _resolve_data_path(p: Path, base: Path, legacy: Path | None = None) -> Path:
     p = Path(p)
     new = p if p.is_absolute() else base / p
     old = legacy if legacy is not None else (None if p.is_absolute() else Path.cwd() / p)
+    # Only the old default place, ./data/... in the working directory, is moved. Any
+    # other folder that happens to have the configured name (a checkout's own docs/
+    # with "docs_dir: docs") is not ours to move.
+    if old is not None and Path("data") not in Path(p).parents and legacy is None:
+        old = None
     if old is not None and not new.exists() and old.exists() and old.resolve() != new.resolve():
         import shutil
         new.parent.mkdir(parents=True, exist_ok=True)

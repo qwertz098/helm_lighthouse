@@ -15,6 +15,7 @@ from ..services.lighthouse_client import push_dashboard as _push_dashboard
 from ..services.dashboard_store import (
     add_entry,
     delete_entry,
+    link_url,
     load,
     reorder,
     save_raw,
@@ -55,14 +56,20 @@ def _tile_urls(field: str) -> dict[str, list[str]]:
     entries, _ = load(_path())
     urls: dict[str, list[str]] = {}
     for e in entries:
-        u = (e.get(field) or "").strip()
-        if not u:
+        raw = (e.get(field) or "").strip()
+        u = link_url(raw)
+        if not u.lower().startswith(("http://", "https://")):
             continue
-        if field == "url" and "://" not in u and not u.startswith("/"):
-            urls["https://" + u] = ["https://" + u, "http://" + u]
-        else:
-            urls[u] = [u]
+        # scheme added by us: the device may only speak plain HTTP
+        urls[u] = [u, "http://" + raw] if u != raw else [u]
     return urls
+
+
+def _same_device(candidates: list[str], *pages: str) -> list[str]:
+    """Only pictures on the device itself are fetched: what a tile's page refers to
+    must not send Helm to other hosts of the plant network."""
+    hosts = {urlsplit(p).hostname for p in pages if p}
+    return [c for c in candidates if urlsplit(c).hostname in hosts]
 
 
 class _PageImages(HTMLParser):
@@ -111,6 +118,8 @@ async def _get(client, url: str, max_bytes: int, truncate: bool = False) -> tupl
     one device at a time, and a connection error is retried once: both are what
     makes pictures of slow embedded web servers arrive reliably."""
     import httpx
+    if len(_host_limits) > 256:
+        _host_limits.clear()       # requests under way keep their own semaphore
     limit = _host_limits.setdefault(urlsplit(url).netloc.lower(), asyncio.Semaphore(_PER_HOST))
     async with limit:
         for attempt in (1, 2):
@@ -161,7 +170,7 @@ async def _fetch_page(urls: list[str]) -> tuple[str, _PageImages]:
             # start pages of devices are often only a forward to the real UI
             if parser.empty and parser.refresh:
                 target = urljoin(base, parser.refresh)
-                if target.lower().startswith(("http://", "https://")) and (nxt := await _get(client, target, _PAGE_MAX_BYTES, truncate=True)):
+                if _same_device([target], base, url) and (nxt := await _get(client, target, _PAGE_MAX_BYTES, truncate=True)):
                     try:
                         follow = _PageImages()
                         follow.feed(nxt[0].decode("utf-8", errors="ignore"))
@@ -204,7 +213,7 @@ async def _build_preview(url: str, urls: list[str]):
     large_icons = [h for size, h in sorted(page.icons, reverse=True) if size >= 120]
     loop = asyncio.get_running_loop()
     async with _client() as client:
-        for candidate in _absolute(base, page.meta + page.touch + large_icons):
+        for candidate in _same_device(_absolute(base, page.meta + page.touch + large_icons), base, *urls):
             got = await _get(client, candidate, _PREVIEW_MAX_BYTES)
             if got and (png := await loop.run_in_executor(None, make_preview, got[0])):
                 dest = preview_path(url)
@@ -219,7 +228,7 @@ async def _build_icon(url: str, urls: list[str]):
     from ..services.image_cache import icon_paths, make_icon
     base, page = await _page(url, urls)
     refs = [h for _, h in sorted(page.icons, reverse=True)] + page.touch
-    candidates = _absolute(base, refs) if base else []
+    candidates = _same_device(_absolute(base, refs), base, *urls) if base else []
     # without a (readable) page the usual place is still worth a try, on every address
     candidates += [o + "/favicon.ico" for o in _origins(base, *urls)]
     loop = asyncio.get_running_loop()
@@ -233,6 +242,18 @@ async def _build_icon(url: str, urls: list[str]):
                 atomic_write_bytes(dest, data)
                 other.unlink(missing_ok=True)
                 return dest
+    return None
+
+
+async def _build_background(url: str):
+    from ..services.fsutil import atomic_write_bytes
+    from ..services.image_cache import MAX_BYTES, cached_path_for, make_background
+    async with _client() as client:
+        got = await _get(client, url, MAX_BYTES)
+    if got and (jpeg := await asyncio.get_running_loop().run_in_executor(None, make_background, got[0])):
+        dest = cached_path_for(url)
+        atomic_write_bytes(dest, jpeg)
+        return dest
     return None
 
 
@@ -266,9 +287,7 @@ async def _picture(kind: str, url: str, stored: list, build):
 
 def _refresh_tile(url: str) -> None:
     """After a tile was edited: look at the device again instead of trusting the cache."""
-    url = (url or "").strip()
-    if url and "://" not in url and not url.startswith("/"):
-        url = "https://" + url
+    url = link_url(url)
     for kind in ("preview", "icon"):
         _refresh.add(f"{kind}:{url}")
         _failed.pop(f"{kind}:{url}", None)
@@ -313,15 +332,14 @@ async def tile_favicon(url: str):
 @router.get("/tile-bg")
 async def tile_bg(url: str):
     """Serve a locally cached + downscaled copy of a tile background image."""
-    from ..services.image_cache import get_or_fetch
+    from ..services.image_cache import cached_path_for
     if not url or url not in _tile_urls("bg_image"):
         raise HTTPException(404)
-    key = "bg:" + url
-    if _failed.get(key, 0) > time.monotonic():
-        raise HTTPException(404)
-    path = await asyncio.get_running_loop().run_in_executor(None, get_or_fetch, url)
+    path = cached_path_for(url)
+    if not path.is_file():
+        # fetched like the icon and the preview (same client, same patience with devices)
+        path = await _picture("bg", url, [path], lambda: _build_background(url))
     if not path:
-        _failed[key] = time.monotonic() + _FAIL_TTL   # do not wait for the timeout on every page view
         raise HTTPException(404)
     return FileResponse(path, media_type="image/jpeg", headers=_IMG_HEADERS)
 

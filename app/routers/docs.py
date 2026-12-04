@@ -17,12 +17,14 @@ from ..services.markdown_render import render_markdown
 
 router = APIRouter(prefix="/files")
 
-def _decode_text(data: bytes) -> str:
+def _decode_text(data: bytes, cut: bool = False) -> str:
     """Text files are not always UTF-8: files written by Windows tools are usually
     Windows-1252, which is tried next and cannot fail outright."""
     try:
         return data.decode("utf-8-sig")
-    except UnicodeDecodeError:
+    except UnicodeDecodeError as e:
+        if cut and e.start >= len(data) - 3:      # only the character at the cut is incomplete
+            return data[:e.start].decode("utf-8-sig")
         return data.decode("cp1252", errors="replace")
 
 
@@ -77,8 +79,9 @@ async def preview(request: Request, path: str = ""):
     if suffix in (".md", ".txt"):
         with open(target, "rb") as f:
             data = f.read(PREVIEW_TEXT_BYTES + 1)
-        text = _decode_text(data[:PREVIEW_TEXT_BYTES])
-        if len(data) > PREVIEW_TEXT_BYTES:
+        cut = len(data) > PREVIEW_TEXT_BYTES
+        text = _decode_text(data[:PREVIEW_TEXT_BYTES], cut)
+        if cut:
             text += "\n\n[… preview ends here, download the file to see all of it]"
         rendered_md = render_markdown(text) if suffix == ".md" else html.escape(text)
 

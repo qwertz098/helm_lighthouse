@@ -1,11 +1,15 @@
-"""Request guards: where a request may come from, and how large it may be."""
-import zipfile
+"""Request guards: who may send a request, where it may come from, how large it may be.
+
+One plain ASGI middleware (RequestGuard) does all three before the request reaches
+a route, so nothing of the body is read or stored for a request that is refused.
+"""
+import base64
+import secrets
 from urllib.parse import urlsplit
 
-from fastapi import HTTPException, UploadFile
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
-from starlette.responses import PlainTextResponse
+from fastapi import HTTPException, Request, UploadFile
+from starlette.datastructures import Headers
+from starlette.responses import PlainTextResponse, Response
 
 from .config import get_config
 
@@ -13,6 +17,7 @@ MB = 1024 * 1024
 IMAGE_MAX_BYTES = 25 * MB        # a picture pasted into an issue
 SIGNATURE_MAX_BYTES = 2 * MB
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+SYNC_PREFIX = "/api/sync"        # other instances: Bearer token per instance, no browser
 
 
 def upload_limit() -> int:
@@ -35,68 +40,146 @@ async def read_upload(file: UploadFile, limit: int | None = None) -> bytes:
     return b"".join(chunks)
 
 
-def check_zip_size(zf: zipfile.ZipFile, limit: int | None = None) -> None:
-    """Refuse an archive that unpacks to far more than an upload may have (zip bomb)."""
-    limit = 4 * upload_limit() if limit is None else limit
-    if sum(i.file_size for i in zf.infolist()) > limit:
-        raise HTTPException(413, f"Archive unpacks to more than {limit // MB} MB")
+async def read_body(request: Request, limit: int) -> bytes:
+    """The raw request body, but never more than `limit` bytes into memory (413 beyond)."""
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise HTTPException(413, f"Request is larger than {limit // MB} MB")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
-class BodyLimitMiddleware(BaseHTTPMiddleware):
-    """Turn away requests that announce a body larger than any upload may be, before
-    it is received. (Bodies without Content-Length are limited where they are read.)"""
+def _login_ok(cfg, headers: Headers) -> bool:
+    auth = headers.get("authorization", "")
+    if not auth.startswith("Basic "):
+        return False
+    try:
+        user, _, password = base64.b64decode(auth[6:]).decode("utf-8", errors="replace").partition(":")
+    except Exception:
+        return False
+    user_ok = secrets.compare_digest(user.encode(), cfg.admin_user.encode())
+    return secrets.compare_digest(password.encode(), cfg.admin_password.encode()) and user_ok
 
-    async def dispatch(self, request: Request, call_next):
-        length = request.headers.get("content-length", "")
-        if length.isdigit() and int(length) > upload_limit() + MB:   # + form overhead
-            return PlainTextResponse(f"Request is larger than {upload_limit() // MB} MB", status_code=413)
-        return await call_next(request)
 
-
-class OriginCheckMiddleware(BaseHTTPMiddleware):
-    """Cross-site request forgery guard.
+def _own_page(cfg, headers: Headers) -> bool:
+    """Cross-site request forgery guard for changing requests.
 
     The web UI is protected by HTTP Basic Auth (or by nothing, in a trusted network);
     in both cases the browser would carry out a POST or DELETE that a foreign web
-    page sends to Helm. So changing requests are only accepted from Helm's own pages:
+    page sends to Helm. So such requests are only accepted from Helm's own pages:
 
-    - Sec-Fetch-Site, which browsers set themselves on https and localhost, must not
-      be "cross-site";
+    - Sec-Fetch-Site, which browsers set themselves on https and localhost, says
+      "same-origin" (or "none": typed address, bookmark);
     - otherwise the Origin header, if there is one, must name this host (as seen by
-      the browser: Host or X-Forwarded-Host) or one of `trusted_origins`.
+      the browser: Host or X-Forwarded-Host) or one of `trusted_origins`. That also
+      decides "same-site": a neighbouring subdomain is not Helm.
 
-    Requests without either header do not come from a web page (curl, scripts,
-    other Helm instances) and pass. /api/sync is exempt: it has its own tokens.
+    Requests without either header do not come from a web page (curl, scripts).
+    """
+    origin = headers.get("origin", "")
+    if origin and origin.rstrip("/").lower() in {o.rstrip("/").lower() for o in cfg.trusted_origins}:
+        return True
+    site = headers.get("sec-fetch-site", "").lower()
+    if site in ("same-origin", "none"):
+        return True
+    if site == "cross-site" or origin == "null":      # "null": sandboxed frame or file:// page
+        return False
+    if origin:
+        hosts = {v.split(",")[0].strip().lower() for v in (headers.get("host", ""), headers.get("x-forwarded-host", "")) if v}
+        return urlsplit(origin).netloc.lower() in hosts
+    return site == ""
+
+
+async def _refuse(cfg, method: str, path: str, headers: Headers) -> Response | None:
+    """The answer for a request that must not go on, or None."""
+    limit = upload_limit()
+    length = headers.get("content-length", "")
+    if length.isdigit() and int(length) > limit + MB:      # + form overhead
+        return PlainTextResponse(f"Request is larger than {limit // MB} MB", status_code=413)
+
+    if path.startswith(SYNC_PREFIX):
+        # the token is looked at before the body: without one, nothing is received
+        if method not in _SAFE_METHODS and cfg.mode == "lighthouse":
+            from .routers.sync import token_known
+            if not await token_known(headers.get("authorization", "")):
+                return PlainTextResponse("Unknown or missing token", status_code=401)
+        return None
+
+    if cfg.admin_user and cfg.admin_password and not _login_ok(cfg, headers):
+        return Response("Unauthorized", status_code=401,
+                        headers={"WWW-Authenticate": f'Basic realm="{cfg.site_name}"'})
+
+    if method not in _SAFE_METHODS and cfg.csrf_check and not _own_page(cfg, headers):
+        return PlainTextResponse(
+            "Request refused: it does not come from this application's own pages "
+            "(cross-site request). If Helm is reached through a proxy under another "
+            "address, add that address to trusted_origins in config.yaml.",
+            status_code=403)
+    return None
+
+
+class RequestGuard:
+    """Size, login and origin of every request (see the functions above).
+
+    Bodies that do not announce their size (chunked) are counted while they are
+    received and cut off at the limit; the request is then answered with 413.
     """
 
-    async def dispatch(self, request: Request, call_next):
-        if request.method in _SAFE_METHODS or request.url.path.startswith("/api/sync"):
-            return await call_next(request)
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
         try:
             cfg = get_config()
+        except Exception:          # not loaded yet (start-up)
+            await self.app(scope, receive, send)
+            return
+
+        method = scope["method"]
+        refusal = await _refuse(cfg, method, scope.get("path", ""), Headers(scope=scope))
+        if refusal is not None:
+            await refusal(scope, receive, send)
+            return
+        if method in _SAFE_METHODS:
+            await self.app(scope, receive, send)
+            return
+
+        limit = upload_limit() + MB
+        seen = 0
+        too_large = False
+
+        async def counted_receive():
+            nonlocal seen, too_large
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > limit:
+                    too_large = True
+                    return {"type": "http.disconnect"}
+            return message
+
+        started = False
+
+        async def guarded_send(message):
+            # whatever the app makes of the cut-off body, the client is told why
+            nonlocal started
+            if too_large:
+                if not started:
+                    started = True
+                    await PlainTextResponse(f"Request is larger than {upload_limit() // MB} MB",
+                                            status_code=413)(scope, receive, send)
+                return
+            started = True
+            await send(message)
+
+        try:
+            await self.app(scope, counted_receive, guarded_send)
         except Exception:
-            return await call_next(request)
-        if not cfg.csrf_check:
-            return await call_next(request)
-
-        h = request.headers
-        origin = h.get("origin", "")
-        trusted = {o.rstrip("/").lower() for o in cfg.trusted_origins}
-        if origin and origin.lower() in trusted:
-            return await call_next(request)
-
-        site = h.get("sec-fetch-site", "").lower()
-        if site:
-            ok = site != "cross-site"
-        elif origin and origin != "null":
-            hosts = {v.split(",")[0].strip().lower() for v in (h.get("host", ""), h.get("x-forwarded-host", "")) if v}
-            ok = urlsplit(origin).netloc.lower() in hosts
-        else:
-            ok = origin != "null"      # "null": sandboxed frame or file:// page
-        if not ok:
-            return PlainTextResponse(
-                "Request refused: it does not come from this application's own pages "
-                "(cross-site request). If Helm is reached through a proxy under another "
-                "address, add that address to trusted_origins in config.yaml.",
-                status_code=403)
-        return await call_next(request)
+            if not too_large:
+                raise
+            await guarded_send({"type": "http.response.start"})

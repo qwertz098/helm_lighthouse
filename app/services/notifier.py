@@ -12,8 +12,6 @@ import logging
 import re
 import zipfile
 from datetime import date, datetime, timedelta
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from pathlib import Path
 
 from html import escape
@@ -33,13 +31,17 @@ async def _send(cfg, subject: str, body_html: str) -> None:
     if not smtp.enabled or not smtp.to_addresses:
         return
 
+    # mail modules are loaded with the first mail (about 2 MB): most installations never send any
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+    import aiosmtplib
+
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
     msg["From"] = smtp.from_address
     msg["To"] = ", ".join(smtp.to_addresses)
     msg.attach(MIMEText(body_html, "html", "utf-8"))
 
-    import aiosmtplib   # loaded on first mail: most installations never send any
     try:
         await aiosmtplib.send(
             msg,

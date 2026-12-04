@@ -1,50 +1,51 @@
 {% if items %}
-<table style="width:100%;border-collapse:collapse;font-size:13px">
+<table class="table stack-table">
   <thead>
-    <tr style="color:var(--muted);border-bottom:1px solid var(--border)">
-      <th style="text-align:left;padding:6px 8px">Site</th>
-      <th style="text-align:left;padding:6px 8px">URL</th>
-      <th style="text-align:center;padding:6px 8px">Issues</th>
-      <th style="text-align:left;padding:6px 8px">Last seen</th>
-      <th style="text-align:left;padding:6px 8px">Access</th>
-      <th style="text-align:left;padding:6px 8px">Status</th>
-      <th style="padding:6px 8px"></th>
+    <tr>
+      <th>Site</th>
+      <th>URL</th>
+      <th>Issues</th>
+      <th>Last seen</th>
+      <th>Access</th>
+      <th data-m="value">Status</th>
+      <th></th>
     </tr>
   </thead>
   <tbody>
     {% for item in items %}
-    <tr style="border-bottom:1px solid var(--panel)">
-      <td style="padding:8px;font-weight:500">{{ item.site_name }}</td>
-      <td style="padding:8px;color:var(--muted);font-size:12px">{{ item.url or '—' }}</td>
-      <td style="padding:8px;text-align:center">{{ item.issue_count }}</td>
-      <td style="padding:8px;color:var(--muted);font-size:12px">{{ (item.last_seen or '—')[:16] }}</td>
-      <td style="padding:8px;font-size:12px">
+    <tr>
+      <td style="font-weight:500">{{ item.site_name }}</td>
+      <td class="muted">{{ item.url or '—' }}</td>
+      <td>{{ item.issue_count }}</td>
+      <td class="muted">{{ (item.last_seen or '—')[:16] }}</td>
+      <td style="font-size:12px">
         {% if item.read_only %}<span style="color:var(--amber)">Read-only</span>{% else %}<span style="color:var(--accent)">Read-write</span>{% endif %}
       </td>
-      <td style="padding:8px">
+      <td style="font-size:12px">
         {% if item.revoked %}
-        <span style="color:var(--bad);font-size:12px">Revoked</span>
+        <span style="color:var(--bad)">Revoked</span>
         {% else %}
-        <span style="color:var(--ok);font-size:12px">Active</span>
+        <span style="color:var(--ok)">Active</span>
         {% endif %}
       </td>
-      <td style="padding:8px;white-space:nowrap">
+      <td class="actions">
+        {# both end the access the instance has now, so both ask first #}
         <button class="btn btn-secondary btn-sm"
                 hx-post="/settings/lighthouse/instances/{{ item.site_name }}/regenerate"
                 hx-target="#instances-list"
                 hx-swap="innerHTML"
-                style="font-size:11px">Regenerate</button>
+                hx-confirm="Regenerate the token of '{{ item.site_name }}'?&#10;&#10;The instance cannot sync until the new token is entered in its settings.">Regenerate</button>
         {% if item.site_id %}
         <a class="btn btn-secondary btn-sm"
            href="/settings/lighthouse/instances/{{ item.site_id | urlencode }}/dashboard"
-           style="font-size:11px"
            title="Download dashboard backup">📥 Dashboard</a>
         {% endif %}
         {% if not item.revoked %}
-        <button class="btn btn-sm" style="font-size:11px;color:var(--bad);border-color:var(--bad-line)"
+        <button class="btn btn-danger btn-sm"
                 hx-post="/settings/lighthouse/instances/{{ item.site_name }}/revoke"
                 hx-target="#instances-list"
-                hx-swap="innerHTML">Revoke</button>
+                hx-swap="innerHTML"
+                hx-confirm="Revoke the access of '{{ item.site_name }}'?&#10;&#10;The instance can no longer sync with this Lighthouse.">Revoke</button>
         {% endif %}
       </td>
     </tr>

@@ -18,7 +18,8 @@
       <img src="{{ _logo }}" alt="" class="navbar-logo-img">
       <span class="navbar-title">{% if _mode == 'lighthouse' %}Lighthouse{% else %}Helm{% endif %}</span>
     </div>
-    <button type="button" class="navbar-toggle" aria-label="Menu" aria-expanded="false">☰</button>
+    <span class="nav-current" id="navCurrent"></span>
+    <button type="button" class="nav-toggle" aria-label="Menu" aria-expanded="false">&#9776;</button>
     <div class="navbar-links">
       {% if _mode != 'lighthouse' %}{# Lighthouse has no dashboard router #}
       <a href="/dashboard" class="nav-link {% if active == 'dashboard' %}active{% endif %}">Dashboard</a>
@@ -29,6 +30,7 @@
       <a href="/settings" class="nav-link {% if active == 'settings' %}active{% endif %}">Settings</a>
     </div>
   </nav>
+  <script>document.getElementById('navCurrent').textContent = (document.querySelector('.nav-link.active') || {}).textContent || '';</script>
   <main class="app-main">
     {% block content %}{% endblock %}
   </main>

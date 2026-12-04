@@ -96,9 +96,9 @@ button, input, select, textarea { font: inherit; }
 .form-group { display: flex; flex-direction: column; gap: 4px; }
 .form-label { font-weight: 500; font-size: 13px; color: var(--text); }
 .form-hint { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-.info-tip { font-size: 13px; font-weight: 400; color: var(--accent); cursor: help; position: relative; }
+.info-tip { font-size: 13px; font-weight: 400; color: var(--accent); cursor: pointer; }   /* click: its title as a popover (app.js) */
 .info-tip:hover { color: var(--accent-h); }
-.info-tip:hover::after { content: attr(title); position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% + 6px); background: #1e293b; color: #f8fafc; font-size: 12px; font-weight: 400; padding: 6px 10px; border-radius: var(--radius); white-space: normal; width: max-content; max-width: 260px; z-index: 100; pointer-events: none; line-height: 1.4; }
+.info-pop { position: fixed; z-index: 400; max-width: min(360px, calc(100vw - 16px)); padding: 10px 12px; white-space: pre-line; font-size: 12px; line-height: 1.5; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-float, 0 6px 20px rgba(0,0,0,.2)); }
 .form-control {
   padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius);
   font-size: 13px; font-family: var(--font); background: var(--surface); color: var(--text);
@@ -343,12 +343,24 @@ textarea.form-control { resize: vertical; }
 .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px; align-items: end; }
 .meta-grid > :first-child { grid-column: span 2; }   /* the title */
 .settings-stack { display: flex; flex-direction: column; gap: 20px; max-width: 760px; }
-.navbar-toggle { display: none; }
+.nav-toggle { display: none; }
+@media (min-width: 761px) { .nav-current { display: none; } }
 .tile-details-head { display: none; }
+
+/* ── Tables ──────────────────────────────────────────────────────────────────
+   .table is the plain list table; with .stack-table it becomes a list of blocks
+   on a phone (see the phone block below, and labelStackTables in app.js). */
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th { padding: 6px 8px; text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border-bottom: 1px solid var(--border); }
+.table td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.table tr:last-child td { border-bottom: 0; }
+.table .muted { color: var(--muted); font-size: 12px; }
+.table .actions { text-align: right; white-space: nowrap; }
+.table .actions > * + * { margin-left: 4px; }
 
 /* ── Responsive ──────────────────────────────────────────────────────────────
    Desktop is the layout above. Tablets (<= 900 px) lose the side-by-side
-   layouts, phones (<= 640 px) get a menu button, one-column forms, stacked
+   layouts, phones (<= 760 px, the same limit as in OPC2Influx) get a menu button, one-column forms, stacked
    lists and controls that are large enough for a finger. */
 img, video, canvas { max-width: 100%; }
 .card { min-width: 0; }
@@ -364,12 +376,13 @@ img, video, canvas { max-width: 100%; }
   .preview-frame { height: 70vh; }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .navbar { padding: 0 12px; gap: 8px; }
   .navbar-brand { margin-right: 0; }
-  .navbar-toggle { display: inline-flex; align-items: center; justify-content: center; margin-left: auto; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; }
+  .nav-current { font-weight: 600; font-size: 15px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav-toggle { display: inline-flex; align-items: center; justify-content: center; margin-left: auto; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; }
   .navbar-links { display: none; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column; align-items: stretch; gap: 2px; padding: 8px 12px 12px; background: var(--surface); border-bottom: 1px solid var(--border); box-shadow: var(--shadow-float, 0 8px 24px rgba(0,0,0,.18)); }
-  .navbar.nav-open .navbar-links { display: flex; }
+  .navbar.open .navbar-links { display: flex; }
   .nav-link { padding: 11px 12px; font-size: 15px; }
   .nav-divider { width: auto; height: 1px; margin: 4px 0; }
 
@@ -416,6 +429,22 @@ img, video, canvas { max-width: 100%; }
   .tile-details-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tile-details-head .tile-btn { font-size: 18px; padding: 8px 10px; }
   .toast { left: 12px; right: 12px; bottom: 12px; max-width: none; }
+
+  /* Table as a list of blocks, as in OPC2Influx: first line title and value, below
+     it the other cells as small "HEAD value" pairs, the buttons at the right */
+  .stack-table, .stack-table tbody { display: block; width: 100%; }
+  .stack-table thead { display: none; }
+  .stack-table tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .stack-table tr:last-child { border-bottom: 0; }
+  .stack-table tr[hidden], .stack-table tr:empty { display: none; }
+  .stack-table tr::after { content: ""; flex: 0 0 100%; order: 0; height: 0; }      /* ends the first line */
+  .stack-table td { display: block; order: 1; padding: 0 !important; border: 0; background: none; width: auto !important; max-width: 100% !important; min-width: 0; white-space: normal; font-size: 12px; color: var(--muted); }
+  .stack-table td[data-label]::before { content: attr(data-label); margin-right: 5px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; opacity: .75; }
+  .stack-table td[data-empty] { display: none; }
+  .stack-table td[data-m="title"] { order: -2; flex: 1 1 0; font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .stack-table td[data-m="value"] { order: -1; margin-left: auto; text-align: right; font-size: 13px; color: var(--text); }
+  .stack-table td[data-m="actions"] { order: 2; margin-left: auto; white-space: normal; }
+  .stack-table td[colspan] { flex: 1 1 100%; font-size: inherit; color: var(--text); }
   .confirm-dlg { padding: 16px; }
   .confirm-dlg-actions .btn { flex: 1; justify-content: center; }
 }

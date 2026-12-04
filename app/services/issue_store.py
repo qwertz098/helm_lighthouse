@@ -59,11 +59,11 @@ def _update(zip_path: Path, *, put: dict[str, bytes] | None = None, remove: tupl
     meta = cur_meta if meta is None else meta
     body = cur_body if body is None else body
     if touch:
-        meta["modified"] = _now_iso()
+        meta["modified"] = now_iso()
     for name in remove:
         files.pop(name, None)
     files.update(put or {})
-    files[ISSUE_MD] = (_build_frontmatter(meta) + body).encode("utf-8")
+    files[ISSUE_MD] = build_issue_md(meta, body)
     _write_files(zip_path, files)
     return meta
 
@@ -77,25 +77,78 @@ def rewrite_issue_meta(zip_path: Path, updates: dict[str, Any], remove: tuple[st
     return _update(zip_path, meta=meta, touch=False)
 
 
-def import_issue_zip(zip_path: Path, data: bytes, updates: dict[str, Any], remove: tuple[str, ...] = ()) -> dict[str, Any]:
-    """Store an issue ZIP received from another instance at `zip_path`, with patched
-    front-matter keys (`modified` stays). Raises if `data` is not an issue ZIP; the
-    existing file is only replaced once the new one is complete."""
-    with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        files = {name: zf.read(name) for name in zf.namelist() if not name.endswith("/")}
-    meta, body = _parse_issue_md(files[ISSUE_MD].decode("utf-8"))
-    if not isinstance(meta, dict):
+class IssueConflict(Exception):
+    """The copy here must not be replaced by an incoming one: it is signed, or newer."""
+
+
+def parse_issue_zip(data: bytes, max_bytes: int | None = None) -> tuple[dict[str, Any], str, dict[str, bytes]]:
+    """Check an issue ZIP that came from another instance and return (meta, body,
+    files). ValueError if it is not one, or unpacks to more than `max_bytes`."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            if max_bytes is not None and sum(i.file_size for i in zf.infolist()) > max_bytes:
+                raise ValueError("issue ZIP unpacks to more than the upload limit")
+            files = {name: zf.read(name) for name in zf.namelist() if not name.endswith("/")}
+        meta, body = _parse_issue_md(files[ISSUE_MD].decode("utf-8"))
+    except (zipfile.BadZipFile, KeyError, UnicodeDecodeError, yaml.YAMLError) as e:
+        raise ValueError(f"not an issue ZIP: {e}") from None
+    if not isinstance(meta, dict) or not meta:
         raise ValueError("issue.md has no front matter")
+    return meta, body, files
+
+
+def store_incoming(zip_path: Path, meta: dict[str, Any], body: str, files: dict[str, bytes]) -> None:
+    """Write an issue received from another instance (see parse_issue_zip) to
+    `zip_path`; `modified` stays as it came. The same rule on both sides of the sync:
+    a signed report here is locked, and a copy that is newer here is kept —
+    IssueConflict in both cases. The existing file is only replaced once the new
+    one is complete."""
+    if zip_path.exists():
+        try:
+            here, _ = read_issue(zip_path)
+        except Exception:
+            here = {}       # unreadable: the incoming copy repairs it
+        if here.get("signed_at") and here.get("signed_at") != meta.get("signed_at"):
+            raise IssueConflict("signed here")
+        if str(here.get("modified") or "") > str(meta.get("modified") or ""):
+            raise IssueConflict("newer here")
+    _write_files(zip_path, {**files, ISSUE_MD: build_issue_md(meta, body)})
+
+
+def import_issue_zip(zip_path: Path, data: bytes, updates: dict[str, Any], remove: tuple[str, ...] = (),
+                     max_bytes: int | None = None) -> dict[str, Any]:
+    """parse_issue_zip + store_incoming, with patched front-matter keys."""
+    meta, body, files = parse_issue_zip(data, max_bytes)
     meta.update(updates)
     for k in remove:
         meta.pop(k, None)
-    files[ISSUE_MD] = (_build_frontmatter(meta) + body).encode("utf-8")
-    _write_files(zip_path, files)
+    store_incoming(zip_path, meta, body, files)
     return meta
 
 
-def _now_iso() -> str:
+def is_signed(zip_path: Path) -> bool:
+    """A signed report is locked: neither its text nor its files may change."""
+    return bool(read_issue(zip_path)[0].get("signed_at"))
+
+
+def archive_dir(issues_dir: Path) -> Path:
+    return Path(issues_dir) / "archive"
+
+
+def archive_issue(zip_path: Path) -> None:
+    """Deleting an issue moves its ZIP to the archive folder (Settings › Archive)."""
+    if zip_path.exists():
+        target = archive_dir(zip_path.parent)
+        target.mkdir(exist_ok=True)
+        zip_path.replace(target / zip_path.name)
+
+
+def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def build_issue_md(meta: dict[str, Any], body: str) -> bytes:
+    return (_build_frontmatter(meta) + body).encode("utf-8")
 
 
 def _build_frontmatter(meta: dict[str, Any]) -> str:
@@ -115,7 +168,7 @@ def _parse_issue_md(content: str) -> tuple[dict[str, Any], str]:
 
 
 def new_issue_meta(title: str = "New Issue", issue_type: str = "standard") -> dict[str, Any]:
-    now = _now_iso()
+    now = now_iso()
     return {
         "id": str(uuid.uuid4()),
         "title": title,
@@ -132,7 +185,7 @@ def new_issue_meta(title: str = "New Issue", issue_type: str = "standard") -> di
 
 def create_issue_zip(issues_dir: Path, meta: dict[str, Any], body: str = "") -> Path:
     zip_path = issues_dir / f"issue-{meta['id']}.zip"
-    _write_files(zip_path, {ISSUE_MD: (_build_frontmatter(meta) + body).encode("utf-8")})
+    _write_files(zip_path, {ISSUE_MD: build_issue_md(meta, body)})
     return zip_path
 
 

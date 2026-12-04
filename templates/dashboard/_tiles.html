@@ -89,7 +89,7 @@
             </div>
             {# own picture: fills the tile; automatic preview: shown whole, never cropped #}
             <img class="link-thumb{% if not tile.bg_image %} link-thumb-auto{% endif %}"
-                 src="{% if (tile.bg_image or '').startswith('/dashboard/bg/') %}{{ tile.bg_image }}{% elif tile.bg_image %}/dashboard/tile-bg?url={{ tile.bg_image | urlencode }}{% else %}/dashboard/og-image?url={{ tile_url | urlencode }}{% endif %}"
+                 src="{% if (tile.bg_image or '').startswith('/dashboard/bg/') %}{{ tile.bg_image }}{% elif tile.bg_image %}/dashboard/tile-bg?url={{ tile.bg_image | safe_url | urlencode }}{% else %}/dashboard/og-image?url={{ tile_url | urlencode }}{% endif %}"
                  alt="" loading="lazy"
                  onload="if(this.naturalWidth>1){this.parentNode.classList.add('thumb-loaded')}else{this.remove()}"
                  onerror="this.parentNode.classList.remove('thumb-loaded');this.remove()">

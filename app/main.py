@@ -1,12 +1,7 @@
 ﻿import asyncio
-import base64
-import secrets
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
-from starlette.responses import Response
 
 from .assets import CachedStaticFiles, CompressMiddleware
 from .config import load_config, get_config
@@ -16,48 +11,16 @@ from .services.issue_index import sync_index
 from .services.notifier import start_scheduler
 
 
-class BasicAuthMiddleware(BaseHTTPMiddleware):
-    """Protect all web UI routes with HTTP Basic Auth.
-    /api/sync/* is always exempt — it uses per-instance Bearer tokens instead.
-    Auth is skipped entirely if admin_user / admin_password are not configured.
-    """
-    async def dispatch(self, request: Request, call_next):
-        try:
-            cfg = get_config()
-        except Exception:
-            return await call_next(request)
-        if not cfg.admin_user or not cfg.admin_password:
-            return await call_next(request)
-
-        # Sync API stays open — protected by per-instance tokens
-        if request.url.path.startswith("/api/sync"):
-            return await call_next(request)
-
-        auth = request.headers.get("Authorization", "")
-        if auth.startswith("Basic "):
-            try:
-                decoded = base64.b64decode(auth[6:]).decode("utf-8", errors="replace")
-                username, _, password = decoded.partition(":")
-                user_ok = secrets.compare_digest(username.encode(), cfg.admin_user.encode())
-                pw_ok = secrets.compare_digest(password.encode(), cfg.admin_password.encode())
-                ok = user_ok and pw_ok
-                if ok:
-                    return await call_next(request)
-            except Exception:
-                pass
-
-        return Response(
-            "Unauthorized",
-            status_code=401,
-            headers={"WWW-Authenticate": f'Basic realm="{cfg.site_name}"'},
-        )
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     cfg = load_config()
     db = await get_db()
     await sync_index(db, cfg.issues_dir)
+
+    # Files are read in worker threads. The default of 40 is far more than a small
+    # device serves at once, and every thread that has run keeps its memory.
+    import anyio.to_thread
+    anyio.to_thread.current_default_thread_limiter().total_tokens = 8
 
     # Lighthouse sync runs in the background (first round right away), so an
     # unreachable Lighthouse does not hold up the start. The loop reads the config
@@ -90,11 +53,9 @@ except Exception:
 _is_lighthouse = (_os.environ.get("HELM_MODE") or (_raw or {}).get("mode")) == "lighthouse"
 
 app = FastAPI(title="Helm", lifespan=lifespan)
-from .security import BodyLimitMiddleware, OriginCheckMiddleware
-# the middleware added last runs first: size, then login, then origin
-app.add_middleware(OriginCheckMiddleware)
-app.add_middleware(BasicAuthMiddleware)
-app.add_middleware(BodyLimitMiddleware)
+from .security import RequestGuard
+# the middleware added last runs first: compression is outermost
+app.add_middleware(RequestGuard)
 app.add_middleware(CompressMiddleware)
 app.mount("/static", CachedStaticFiles(directory="static"), name="static")
 app.include_router(issues.router)
@@ -103,7 +64,13 @@ app.include_router(settings.router)
 
 if not _is_lighthouse:
     from .routers import dashboard as _dashboard
+    from .services.dashboard_store import DashboardBroken
     app.include_router(_dashboard.router)
+
+    @app.exception_handler(DashboardBroken)
+    async def _dashboard_broken(request, exc):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": str(exc)}, status_code=409)
 else:
     from .routers import sync as _sync
     app.include_router(_sync.router)

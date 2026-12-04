@@ -76,7 +76,21 @@ def _issue_id(zip_path: Path) -> str:
     return Path(zip_path).stem.removeprefix("issue-")
 
 
-async def _push_issue_to(target, site_id: str, zip_path: Path) -> bool:
+def _outcome(status: int) -> str:
+    """What an answer of the Lighthouse means for the queue:
+    "ok"    delivered - or 409: the Lighthouse keeps its own copy (signed or newer
+            there), which the next pull brings here;
+    "retry" not reachable, not authorised or busy: try again later;
+    "drop"  refused for good (too large, not an issue ZIP): repeating it cannot
+            help and must not hold up the issues queued behind it."""
+    if status in (200, 201, 409):
+        return "ok"
+    if status in (401, 403, 404, 408, 429) or status >= 500:
+        return "retry"
+    return "drop"
+
+
+async def _push_issue_to(target, site_id: str, zip_path: Path) -> str:
     name = target.name or target.url
     try:
         import httpx
@@ -90,12 +104,14 @@ async def _push_issue_to(target, site_id: str, zip_path: Path) -> bool:
                 files={"zip_file": (Path(zip_path).name, data, "application/zip")},
                 data={"site_id": site_id},
             )
-        if resp.status_code in (200, 201):
-            return True
-        log.warning("Lighthouse '%s' push of %s failed: HTTP %s", name, Path(zip_path).name, resp.status_code)
+        outcome = _outcome(resp.status_code)
+        if outcome != "ok":
+            log.warning("Lighthouse '%s' push of %s failed (%s): HTTP %s %s", name, Path(zip_path).name,
+                        "will retry" if outcome == "retry" else "given up", resp.status_code, resp.text[:200])
+        return outcome
     except Exception as e:
-        log.warning("Lighthouse '%s' push of %s failed: %s", name, Path(zip_path).name, e)
-    return False
+        log.warning("Lighthouse '%s' push of %s failed (will retry): %s", name, Path(zip_path).name, e)
+    return "retry"
 
 
 async def push_issue(cfg, zip_path: Path) -> None:
@@ -104,8 +120,8 @@ async def push_issue(cfg, zip_path: Path) -> None:
     for target in _targets(cfg):
         if not Path(zip_path).exists():
             return
-        ok = await _push_issue_to(target, cfg.site_id, zip_path)
-        _mark("pending_push", target.url, issue_id, pending=not ok)
+        outcome = await _push_issue_to(target, cfg.site_id, zip_path)
+        _mark("pending_push", target.url, issue_id, pending=outcome == "retry")
 
 
 async def _push_delete_to(target, site_id: str, issue_id: str) -> bool:
@@ -144,7 +160,7 @@ async def retry_pending(cfg) -> None:
             if not zip_path.exists():      # archived or removed in the meantime
                 _mark("pending_push", target.url, issue_id, pending=False)
                 continue
-            if not await _push_issue_to(target, cfg.site_id, zip_path):
+            if await _push_issue_to(target, cfg.site_id, zip_path) == "retry":
                 break                      # still unreachable: try the rest next time
             _mark("pending_push", target.url, issue_id, pending=False)
         for issue_id in list(state.get("pending_delete", {}).get(target.url, [])):
@@ -183,7 +199,9 @@ async def push_dashboard(cfg) -> None:
 async def _pull_from(target, cfg, db, issues_dir: Path) -> int:
     import httpx
     from ..services.issue_index import upsert_issue
-    from ..services.issue_store import import_issue_zip, is_safe_id
+    from ..security import upload_limit
+    from ..services.issue_store import IssueConflict, archive_dir, import_issue_zip, is_safe_id
+    limit = upload_limit()
 
     # What we have, from the index. Every pull compares the Lighthouse's whole list
     # with it instead of asking for "changes since the last pull": that needed both
@@ -212,21 +230,31 @@ async def _pull_from(target, cfg, db, issues_dir: Path) -> int:
             if have is not None and (have["signed_at"] or (have["modified"] or "") >= lh_modified):
                 continue   # ours is signed (locked) or at least as new
             # archived here; the Lighthouse just has not heard of it yet
-            if (issues_dir / "archive" / f"issue-{issue_id}.zip").exists():
+            if (archive_dir(issues_dir) / f"issue-{issue_id}.zip").exists():
                 continue
 
             # Build the URL ourselves so the token only goes to the configured host
-            dl = await client.get(f"{base}/api/sync/issues/{lh_local_id}/zip")
-            if dl.status_code != 200:
-                log.warning("Lighthouse '%s': download of %s failed: HTTP %s",
-                            target.name or target.url, issue_id, dl.status_code)
+            # Same limits as for an issue pushed to us (routers/sync.py): at most
+            # one upload's size is taken into memory
+            async with client.stream("GET", f"{base}/api/sync/issues/{lh_local_id}/zip") as dl:
+                data = bytearray()
+                if dl.status_code == 200:
+                    async for chunk in dl.aiter_bytes():
+                        data += chunk
+                        if len(data) > limit:
+                            break
+            if dl.status_code != 200 or len(data) > limit:
+                log.warning("Lighthouse '%s': download of %s failed: %s", target.name or target.url, issue_id,
+                            f"HTTP {dl.status_code}" if dl.status_code != 200 else "larger than max_upload_mb")
                 continue   # listed again by the next pull
 
             local_zip = issues_dir / f"issue-{issue_id}.zip"
             try:
                 # The Lighthouse copy carries its own local id; restore ours
-                meta = import_issue_zip(local_zip, dl.content, {"id": issue_id},
-                                        remove=("origin_site", "origin_id"))
+                meta = import_issue_zip(local_zip, bytes(data), {"id": issue_id},
+                                        remove=("origin_site", "origin_id"), max_bytes=4 * limit)
+            except IssueConflict:
+                continue   # saved or signed here while the download ran: ours goes up with the next push
             except Exception as e:
                 log.warning("Lighthouse '%s': %s is not a usable issue ZIP: %s",
                             target.name or target.url, issue_id, e)

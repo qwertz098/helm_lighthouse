@@ -144,3 +144,106 @@ def test_content_disposition_is_latin1_safe():
     value.encode("latin-1")
     assert "filename*=UTF-8''Pumpe%20%E2%80%93%20%C3%9Cbersicht" in value
     assert '"' not in value.split('filename="')[1].split('";')[0]
+
+
+# ── found by the review of the fixes ──────────────────────────────────────────
+
+def test_unreadable_dashboard_file_is_not_written_over(tmp_path):
+    path = tmp_path / "dashboard.yaml"
+    path.write_text("entries:\n  - name: A\n    url: [broken\n", encoding="utf-8")
+    assert dashboard_store.load(path)[0] == []                 # the page still opens
+    for change in (lambda: dashboard_store.add_entry(path, {"name": "B", "url": "x"}),
+                   lambda: dashboard_store.delete_entry(path, "x"),
+                   lambda: dashboard_store.update_entry(path, "x", {}),
+                   lambda: dashboard_store.reorder(path, [])):
+        with pytest.raises(dashboard_store.DashboardBroken):
+            change()
+    assert "broken" in path.read_text(encoding="utf-8")
+
+
+def test_dashboard_cache_follows_the_file(tmp_path):
+    path = tmp_path / "dashboard.yaml"
+    dashboard_store.save_raw(path, "entries:\n  - {id: a, name: A, url: x}\n")
+    first = dashboard_store.load(path)[0]
+    first[0]["name"] = "changed by the caller"                 # must not leak into the cache
+    assert dashboard_store.load(path)[0][0]["name"] == "A"
+    dashboard_store.update_entry(path, "a", {"name": "B"})
+    assert dashboard_store.load(path)[0][0]["name"] == "B"
+
+
+@pytest.mark.parametrize("typed, link", [
+    ("https://plc.local/x", "https://plc.local/x"), ("/stream", "/stream"), ("plc.local", "https://plc.local"),
+    ("plc.local:8080/ui", "https://plc.local:8080/ui"), ("host/p?next=http://x", "https://host/p?next=http://x"),
+    ("javascript:alert(1)", "about:blank"), ("data:text/html,x", "about:blank"), ("", "about:blank"),
+])
+def test_one_rule_for_tile_addresses(typed, link):
+    assert dashboard_store.link_url(typed) == link
+
+
+def _zip_of(meta, body="b", **files):
+    import io
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("issue.md", issue_store.build_issue_md(meta, body))
+        for name, data in files.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_incoming_copy_does_not_replace_a_newer_or_signed_one(tmp_path):
+    meta, zp = _new_issue(tmp_path)
+    older = dict(meta, modified="2000-01-01T00:00:00+00:00", title="old")
+    with pytest.raises(issue_store.IssueConflict):
+        issue_store.import_issue_zip(zp, _zip_of(older), {})
+    assert issue_store.read_issue(zp)[0]["title"] == "T"
+
+    newer = dict(meta, modified="2999-01-01T00:00:00+00:00", title="new")
+    issue_store.import_issue_zip(zp, _zip_of(newer), {})
+    assert issue_store.read_issue(zp)[0]["title"] == "new"
+
+    signed, _ = issue_store.read_issue(zp)
+    signed["signed_at"] = "2999-01-02T00:00:00+00:00"
+    issue_store.sign(zp, signed, b"PNG", None)
+    unsigned = dict(newer, modified="3000-01-01T00:00:00+00:00", title="unsigned edit")
+    with pytest.raises(issue_store.IssueConflict):
+        issue_store.import_issue_zip(zp, _zip_of(unsigned), {})
+    assert issue_store.get_signature(zp) == b"PNG"
+
+
+@pytest.mark.parametrize("data", [b"not a zip", None, "list", "bomb"])
+def test_incoming_zip_is_checked(tmp_path, data):
+    import io
+    if data is None:                                   # no issue.md
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("x.txt", "x")
+        data = buf.getvalue()
+    elif data == "list":                               # front matter is not a mapping
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("issue.md", "---\n- a\n- b\n---\n\nbody")
+        data = buf.getvalue()
+    elif data == "bomb":
+        data = _zip_of({"id": "x", "modified": "1"}, big=b"\0" * 100_000)
+    with pytest.raises(ValueError):
+        issue_store.parse_issue_zip(data, max_bytes=50_000)
+
+
+def test_atomic_write_keeps_the_file_readable_for_others(tmp_path):
+    import os
+    import stat
+    p = tmp_path / "f.txt"
+    fsutil.atomic_write_text(p, "a")
+    if os.name != "nt":
+        assert stat.S_IMODE(p.stat().st_mode) & 0o044 == 0o044 & ~fsutil._UMASK
+        os.chmod(p, 0o640)
+        fsutil.atomic_write_text(p, "b")
+        assert stat.S_IMODE(p.stat().st_mode) == 0o640
+    assert p.read_text() == "a" if os.name == "nt" else "b"
+
+
+def test_push_answers_decide_about_the_queue():
+    from app.services.lighthouse_client import _outcome
+    assert [_outcome(s) for s in (200, 201, 409)] == ["ok"] * 3          # 409: the Lighthouse keeps its copy
+    assert [_outcome(s) for s in (401, 403, 404, 429, 500, 503)] == ["retry"] * 6
+    assert [_outcome(s) for s in (400, 413, 422)] == ["drop"] * 3        # must not block the issues behind it

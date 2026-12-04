@@ -51,48 +51,52 @@ def save_file(base: Path, rel_dir: str, filename: str, data: bytes):
 
 
 def extract_zip(base: Path, rel_dir: str, zip_data: bytes, max_bytes: int | None = None):
-    target_dir = _safe_path(base, rel_dir)
+    """Unpack an uploaded ZIP into a folder of the documents. All or nothing: it is
+    unpacked into a temporary folder first and only moved into place when every
+    entry was fine and the whole stays below `max_bytes`."""
     import io
-    import shutil
+    import tempfile
+    target_dir = _safe_path(base, rel_dir)
+    too_large = ValueError(f"Archive unpacks to more than {(max_bytes or 0) // (1024 * 1024)} MB")
     with zipfile.ZipFile(io.BytesIO(zip_data), "r") as zf:
         members = zf.infolist()
         # the sizes in the directory are checked first, the bytes actually written
         # below: a crafted archive can announce less than it unpacks to
         if max_bytes is not None and sum(m.file_size for m in members) > max_bytes:
-            raise ValueError(f"Archive unpacks to more than {max_bytes // (1024 * 1024)} MB")
-        target_dir.mkdir(parents=True, exist_ok=True)
-        left = max_bytes
-        for member in members:
-            # every entry must land inside the target folder (no "..", absolute
-            # paths, drive letters or Windows separators leading out of it)
-            name = member.filename.replace("\\", "/")
-            if not name.strip("/") or name.startswith("/") or ".." in name.split("/"):
-                continue
-            try:
-                dest = _safe_path(target_dir, name)
-            except ValueError:
-                continue
-            if member.is_dir():
-                dest.mkdir(parents=True, exist_ok=True)
-                continue
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with zf.open(member) as src, open(dest, "wb") as out:
-                if left is None:
-                    shutil.copyfileobj(src, out)
+            raise too_large
+        Path(base).mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=base, prefix=".unzip-") as tmp:
+            tmp = Path(tmp).resolve()
+            left = max_bytes
+            for member in members:
+                # every entry must land inside the folder (no "..", absolute paths,
+                # drive letters or Windows separators leading out of it)
+                name = member.filename.replace("\\", "/")
+                if not name.strip("/") or name.startswith("/") or ".." in name.split("/"):
                     continue
-                while chunk := src.read(1024 * 1024):
-                    left -= len(chunk)
-                    if left < 0:
-                        break
-                    out.write(chunk)
-            if left is not None and left < 0:
-                dest.unlink(missing_ok=True)
-                raise ValueError(f"Archive unpacks to more than {max_bytes // (1024 * 1024)} MB")
-
-
-def get_file(base: Path, rel: str) -> tuple[bytes, str]:
-    target, mime = file_info(base, rel)
-    return target.read_bytes(), mime
+                try:
+                    dest = _safe_path(tmp, name)
+                except ValueError:
+                    continue
+                if member.is_dir():
+                    dest.mkdir(parents=True, exist_ok=True)
+                    continue
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(member) as src, open(dest, "wb") as out:
+                    while chunk := src.read(1024 * 1024):
+                        if left is not None:
+                            left -= len(chunk)
+                            if left < 0:
+                                raise too_large
+                        out.write(chunk)
+            # move into place, file by file: folders that exist already are merged
+            for src in sorted(tmp.rglob("*")):
+                dest = target_dir / src.relative_to(tmp)
+                if src.is_dir():
+                    dest.mkdir(parents=True, exist_ok=True)
+                else:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    src.replace(dest)
 
 
 def file_info(base: Path, rel: str) -> tuple[Path, str]:

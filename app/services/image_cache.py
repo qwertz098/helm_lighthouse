@@ -1,19 +1,19 @@
 """Download remote images, downscale, and cache them on disk.
 
-Used for dashboard link-tile background images: the user supplies a URL,
-we fetch it once, shrink it to a sane size, and serve the local copy.
-Pictures uploaded for a tile are stored the same way (see save_upload).
+Pictures of dashboard tiles: backgrounds (from a URL or uploaded), previews and
+header icons. The dashboard router downloads; here the bytes are checked, brought
+into one shape and stored.
 """
 import hashlib
 import io
 import re
-import ssl
 import time
-import urllib.request
 import uuid
 from pathlib import Path
 
 from PIL import Image
+
+from .fsutil import atomic_write_bytes
 
 MAX_WIDTH = 800          # downscale anything wider than this
 MAX_BYTES = 8 * 1024 * 1024   # refuse to download more than 8 MB
@@ -63,23 +63,34 @@ def _to_jpeg(img: Image.Image, background=(255, 255, 255)) -> Image.Image:
     return img.convert("RGB")
 
 
-def save_upload(data: bytes) -> str:
-    """Store an uploaded tile background (downscaled JPEG); returns its bg_image value.
-
-    Raises ValueError for files that are too big or not an image.
-    """
-    if len(data) > MAX_BYTES:
-        raise ValueError("Bild ist größer als 8 MB")
+def make_background(data: bytes) -> bytes | None:
+    """Any picture as a tile background: flattened, at most MAX_WIDTH wide, JPEG.
+    None if `data` is not a picture."""
     try:
         img = Image.open(io.BytesIO(data))
         img.load()
     except Exception:
-        raise ValueError("Datei ist kein Bild")
+        return None
     img = _to_jpeg(img)
     if img.width > MAX_WIDTH:
         img = img.resize((MAX_WIDTH, round(img.height * MAX_WIDTH / img.width)), Image.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=JPEG_QUALITY, optimize=True)
+    return out.getvalue()
+
+
+def save_upload(data: bytes) -> str:
+    """Store an uploaded tile background; returns its bg_image value.
+
+    Raises ValueError for files that are too big or not an image.
+    """
+    if len(data) > MAX_BYTES:
+        raise ValueError("The picture is larger than 8 MB")
+    jpeg = make_background(data)
+    if jpeg is None:
+        raise ValueError("The file is not a picture")
     name = f"{uuid.uuid4().hex}.jpg"
-    img.save(_uploads_dir() / name, "JPEG", quality=JPEG_QUALITY, optimize=True)
+    atomic_write_bytes(_uploads_dir() / name, jpeg)
     return UPLOAD_PREFIX + name
 
 
@@ -94,31 +105,6 @@ def delete_upload(bg_image: str) -> None:
     if (bg_image or "").startswith(UPLOAD_PREFIX):
         if p := upload_path(bg_image[len(UPLOAD_PREFIX):]):
             p.unlink(missing_ok=True)
-
-
-def get_or_fetch(url: str) -> Path | None:
-    """Return the local cached (resized) copy of a tile background image, downloading if needed."""
-    # urllib would also open file:// and ftp:// URLs
-    if not url or not url.lower().startswith(("http://", "https://")):
-        return None
-    dest = cached_path_for(url)
-    if dest.exists():
-        return dest
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Helm/1.0"})
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            data = resp.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
-            return None
-        img = Image.open(io.BytesIO(data))
-        img.load()
-        img = _to_jpeg(img)
-        if img.width > MAX_WIDTH:
-            img = img.resize((MAX_WIDTH, round(img.height * MAX_WIDTH / img.width)), Image.LANCZOS)
-        img.save(dest, "JPEG", quality=JPEG_QUALITY, optimize=True)
-        return dest
-    except Exception:
-        return None
 
 
 # ── Automatic link-tile pictures: preview and header icon ─────────────────────

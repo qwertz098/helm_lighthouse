@@ -6,6 +6,10 @@ from pathlib import Path
 from urllib.parse import quote
 
 
+_UMASK = os.umask(0)
+os.umask(_UMASK)
+
+
 def atomic_write_bytes(path: Path, data: bytes) -> None:
     """Write `data` to `path` so that a crash or power loss leaves either the old
     or the new file, never a truncated one: temp file in the same folder, fsync,
@@ -18,6 +22,12 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
+        # mkstemp makes the file private (0600); the data files keep the mode they
+        # had, or get the usual one, so a backup job of another user can still read them
+        try:
+            os.chmod(tmp, os.stat(path).st_mode & 0o777 if path.exists() else 0o666 & ~_UMASK)
+        except OSError:
+            pass
         os.replace(tmp, path)
     except BaseException:
         try:
