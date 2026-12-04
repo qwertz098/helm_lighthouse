@@ -11,6 +11,8 @@ from typing import Any
 
 import yaml
 
+from .fsutil import atomic_write_text
+
 _HEADER = """\
 # Helm DASHBOARD — Device & Stream Links
 # =========================================
@@ -83,37 +85,58 @@ def _default_content() -> str:
     return _HEADER + _EXAMPLE
 
 
-def load(path: Path) -> tuple[list[dict[str, Any]], str]:
-    """Return (entries, raw_yaml_text). Creates file with examples if missing."""
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(_default_content(), encoding="utf-8")
+_TEXT_KEYS = ("name", "url", "icon", "bg_image", "username", "password", "remarks", "group", "area", "chart_views")
 
-    raw = path.read_text(encoding="utf-8")
-    data = yaml.safe_load(raw) or {}
+
+def _parse(raw: str) -> tuple[list[dict[str, Any]], bool]:
+    """Entries of a dashboard YAML text, with defaults filled in, and whether any id
+    had to be invented. Raises ValueError (or yaml.YAMLError) for text that is not a
+    dashboard file."""
+    data = yaml.safe_load(raw)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ValueError("Top level must be a mapping with an 'entries' list")
     entries = data.get("entries") or []
+    if not isinstance(entries, list):
+        raise ValueError("'entries' must be a list")
     missing_ids = False
-    for e in entries:
+    for i, e in enumerate(entries, 1):
+        if not isinstance(e, dict):
+            raise ValueError(f"Entry {i} must be a mapping of fields (name, url, ...)")
         if not e.get("id"):
             e["id"] = str(uuid.uuid4())
             missing_ids = True
         e["id"] = str(e["id"])
         # "key:" without a value is None in YAML; the forms would show and save it as "None"
-        for k in ("name", "url", "icon", "bg_image", "username", "password", "remarks", "group", "area", "chart_views"):
+        for k in _TEXT_KEYS:
             if e.get(k) is None:
                 e.pop(k, None)
+            else:
+                e[k] = str(e[k])   # "name: 42" or "password: 1234" are numbers in YAML
         e.setdefault("type", "link")
         e.setdefault("name", "Unnamed")
-        e.setdefault("url", "")
-        e.setdefault("icon", "")
-        e.setdefault("bg_image", "")
-        e.setdefault("username", "")
-        e.setdefault("password", "")
-        e.setdefault("remarks", "")
-        e.setdefault("group", "")
-        e.setdefault("area", "")
-        e.setdefault("chart_views", "")
+        for k in _TEXT_KEYS[1:]:
+            e.setdefault(k, "")
         e.setdefault("enabled", True)
+    return entries, missing_ids
+
+
+def load(path: Path) -> tuple[list[dict[str, Any]], str]:
+    """Return (entries, raw_yaml_text). Creates file with examples if missing.
+
+    A file that cannot be parsed (edited by hand on disk) yields no entries instead
+    of an error, so the dashboard and its raw editor stay reachable to repair it.
+    """
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(path, _default_content())
+
+    raw = path.read_text(encoding="utf-8")
+    try:
+        entries, missing_ids = _parse(raw)
+    except (ValueError, yaml.YAMLError):
+        return [], raw
     if missing_ids:
         # Persist now, otherwise every load invents new ids and edit/delete never match
         _write_entries(path, entries)
@@ -122,11 +145,11 @@ def load(path: Path) -> tuple[list[dict[str, Any]], str]:
 
 
 def save_raw(path: Path, raw: str) -> list[dict[str, Any]]:
-    """Validate and save raw YAML text. Returns parsed entries."""
-    data = yaml.safe_load(raw)  # raises on invalid YAML
-    if data is not None and not isinstance(data, dict):
-        raise ValueError("Top level must be a mapping with an 'entries' list")
-    path.write_text(raw, encoding="utf-8")
+    """Validate and save raw YAML text. Returns parsed entries.
+
+    Nothing is written unless the whole text is a valid dashboard file."""
+    _parse(raw)  # raises on invalid YAML or a wrong structure
+    atomic_write_text(path, raw)
     return load(path)[0]
 
 
@@ -175,5 +198,5 @@ def reorder(path: Path, order: list[tuple[str, str]]) -> list[dict[str, Any]]:
 
 def _write_entries(path: Path, entries: list[dict]) -> None:
     body = yaml.dump({"entries": entries}, allow_unicode=True, sort_keys=False, default_flow_style=False)
-    path.write_text(_HEADER + "\n" + body, encoding="utf-8")
+    atomic_write_text(path, _HEADER + "\n" + body)
 

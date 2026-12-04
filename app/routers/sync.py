@@ -4,7 +4,6 @@ Every endpoint here requires a per-instance Bearer token. Instance management
 (register / revoke / regenerate / dashboard backup download) lives in the
 settings router, which is behind Basic Auth.
 """
-import asyncio
 import hashlib
 import io
 import uuid
@@ -17,6 +16,7 @@ from fastapi.responses import FileResponse
 
 from ..config import get_config
 from ..db import get_db
+from ..services.fsutil import atomic_write_bytes, atomic_write_text, spawn
 from ..services.issue_index import upsert_issue
 from ..services.issue_store import ISSUE_MD, _build_frontmatter, _parse_issue_md, is_safe_id
 
@@ -127,7 +127,7 @@ async def receive_issue(
             zf.writestr(name, d)
 
     zip_path = Path(cfg.issues_dir) / f"issue-{local_id}.zip"
-    zip_path.write_bytes(buf.getvalue())
+    atomic_write_bytes(zip_path, buf.getvalue())
 
     await upsert_issue(db, meta, str(zip_path))
     await db.commit()
@@ -135,7 +135,7 @@ async def receive_issue(
     # Chain: forward to all upstream Lighthouses
     if cfg.lighthouses:
         from ..services.lighthouse_client import push_issue
-        asyncio.create_task(push_issue(cfg, zip_path))
+        spawn(push_issue(cfg, zip_path))
 
     return {"status": "ok", "local_id": local_id}
 
@@ -159,10 +159,17 @@ async def archive_issue(request: Request, origin_id: str, site: str = ""):
     if zip_path.exists():
         archive_dir = zip_path.parent / "archive"
         archive_dir.mkdir(exist_ok=True)
-        zip_path.rename(archive_dir / zip_path.name)
+        zip_path.replace(archive_dir / zip_path.name)
 
     await db.execute("DELETE FROM issues WHERE id = ?", (row["id"],))
     await db.commit()
+
+    # Chain: upstream Lighthouses know this issue under our local id
+    cfg = get_config()
+    if cfg.lighthouses:
+        from ..services.lighthouse_client import push_delete
+        spawn(push_delete(cfg, row["id"]))
+
     return {"status": "archived"}
 
 
@@ -221,5 +228,5 @@ async def receive_dashboard(
     instance = await _check_auth(request, db, provided_site_id=site_id)
     path = dashboard_backup_path(instance["site_id"])
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+    atomic_write_text(path, content)
     return {"status": "ok"}

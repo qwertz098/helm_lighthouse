@@ -1,10 +1,13 @@
 """Build and maintain the SQLite index for issues."""
 import json
+import logging
 from pathlib import Path
 
 import aiosqlite
 
 from ..services.issue_store import read_issue
+
+log = logging.getLogger(__name__)
 
 
 async def sync_index(db: aiosqlite.Connection, issues_dir: Path) -> tuple[int, int]:
@@ -23,9 +26,13 @@ async def sync_index(db: aiosqlite.Connection, issues_dir: Path) -> tuple[int, i
     # Add/update entries
     added = 0
     for stem, zip_path in zips.items():
-        issue_id = stem.removeprefix("issue-")
-        meta, _ = read_issue(zip_path)
-        if not meta.get("id"):
+        try:
+            meta, _ = read_issue(zip_path)
+        except Exception as e:
+            # one unreadable file must not keep the whole app from starting
+            log.error("Skipping unreadable issue file %s: %s", zip_path, e)
+            continue
+        if not isinstance(meta, dict) or not meta.get("id"):
             continue
         await upsert_issue(db, meta, str(zip_path))
         added += 1
@@ -115,7 +122,11 @@ async def query_issues(
     sort_col = sort if sort in allowed_sorts else "modified"
     sort_dir = "ASC" if order == "asc" else "DESC"
 
-    sql = f"SELECT * FROM issues {where} ORDER BY {sort_col} {sort_dir}"
+    if sort_col == "priority":
+        # by urgency, not alphabetically (critical, high, low, medium)
+        sort_col = "CASE priority WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END"
+
+    sql = f"SELECT * FROM issues {where} ORDER BY {sort_col} {sort_dir}, modified DESC"
     async with db.execute(sql, params) as cur:
         rows = await cur.fetchall()
 

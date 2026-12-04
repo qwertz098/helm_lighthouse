@@ -1,2 +1,12 @@
+# Registries of the SecureEdge Pro that are reached over plain HTTP. The address must
+# match EDGE_IP of the build scripts: 192.168.140.1 is the default of
+# build_and_push_edge.sh and of IXON_DEPLOYMENT.md, 192.168.1.1 that of
+# build_and_push_edge.cmd. For any other EDGE_IP add a section here.
+#
+# The config is only read when the builder is created. After changing this file:
+#   docker buildx rm secure-edge-pro
+[registry."192.168.140.1:5000"]
+  http = true
+
 [registry."192.168.1.1:5000"]
   http = true

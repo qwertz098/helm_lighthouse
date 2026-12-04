@@ -16,6 +16,15 @@ from ..services.markdown_render import render_markdown
 
 router = APIRouter(prefix="/files")
 
+def _decode_text(data: bytes) -> str:
+    """Text files are not always UTF-8: files written by Windows tools are usually
+    Windows-1252, which is tried next and cannot fail outright."""
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace")
+
+
 PREVIEW_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".md", ".txt"}
 
 
@@ -59,9 +68,9 @@ async def preview(request: Request, path: str = ""):
 
     rendered_md = None
     if suffix == ".md":
-        rendered_md = render_markdown(data.decode("utf-8"))
+        rendered_md = render_markdown(_decode_text(data))
     elif suffix == ".txt":
-        rendered_md = html.escape(data.decode("utf-8"))
+        rendered_md = html.escape(_decode_text(data))
 
     return templates.TemplateResponse(
         request,

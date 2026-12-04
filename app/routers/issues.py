@@ -1,7 +1,7 @@
 ﻿from ..templates import templates
-import asyncio
 import base64
-import json
+import binascii
+import logging
 import uuid
 from datetime import date
 from pathlib import Path
@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from ..config import get_config
 from ..db import get_db
 from ..services import issue_store as store
+from ..services.fsutil import content_disposition, spawn
 from ..services.lighthouse_client import push_issue, push_delete
 from ..services.issue_index import (
     delete_issue_from_index,
@@ -21,6 +22,7 @@ from ..services.issue_index import (
 )
 
 router = APIRouter(prefix="/issues")
+log = logging.getLogger(__name__)
 
 
 def _zip_path(issue_id: str) -> Path:
@@ -28,6 +30,21 @@ def _zip_path(issue_id: str) -> Path:
         raise HTTPException(404)
     cfg = get_config()
     return cfg.issues_dir / f"issue-{issue_id}.zip"
+
+
+def _require_unsigned(zip_path: Path) -> None:
+    """A signed report is locked: neither its text nor its files may change."""
+    meta, _ = store.read_issue(zip_path)
+    if meta.get("signed_at"):
+        raise HTTPException(403, "Issue is signed and locked")
+
+
+async def _changed(meta: dict, zip_path: Path) -> None:
+    """After any change to an issue ZIP: update the index, send it to the Lighthouses."""
+    db = await get_db()
+    await upsert_issue(db, meta, str(zip_path))
+    await db.commit()
+    spawn(push_issue(get_config(), zip_path))
 
 
 # ─── Autocomplete (for @mention) — must be before /{issue_id} ────────────────
@@ -193,7 +210,7 @@ async def export_pdf(issue_id: str):
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{safe}.pdf"'},
+        headers={"Content-Disposition": content_disposition("inline", f"{safe}.pdf")},
     )
 
 
@@ -236,12 +253,7 @@ async def save_issue(
             pass
 
     store.write_issue(zip_path, meta, body)
-
-    db = await get_db()
-    await upsert_issue(db, meta, str(zip_path))
-    await db.commit()
-
-    asyncio.create_task(push_issue(get_config(), zip_path))
+    await _changed(meta, zip_path)
 
     if request.headers.get("HX-Request"):
         return HTMLResponse('<span class="save-ok">Gespeichert ✓</span>', status_code=200)
@@ -256,13 +268,19 @@ async def upload_image(issue_id: str, data: str = Form(...), filename: str = For
     if not zip_path.exists():
         raise HTTPException(404)
 
+    _require_unsigned(zip_path)
+
     if "," in data:
         data = data.split(",", 1)[1]
-    raw = base64.b64decode(data)
+    try:
+        raw = base64.b64decode(data)
+    except (binascii.Error, ValueError):
+        raise HTTPException(400, "Invalid image data")
 
     ext = Path(filename).suffix or ".png"
     name = f"img-{uuid.uuid4().hex[:8]}{ext}"
-    store.add_image(zip_path, name, raw)
+    # the image changes the ZIP: `modified` moves and the Lighthouses get the new file
+    await _changed(store.add_image(zip_path, name, raw), zip_path)
 
     return JSONResponse({"url": f"/issues/{issue_id}/images/{name}"})
 
@@ -286,8 +304,9 @@ async def add_attachment(request: Request, issue_id: str, file: UploadFile = Fil
     zip_path = _zip_path(issue_id)
     if not zip_path.exists():
         raise HTTPException(404)
+    _require_unsigned(zip_path)
     data = await file.read()
-    store.add_attachment(zip_path, file.filename, data)
+    await _changed(store.add_attachment(zip_path, file.filename or "file", data), zip_path)
     attachments = store.list_attachments(zip_path)
     return templates.TemplateResponse(
         request,
@@ -301,7 +320,8 @@ async def delete_attachment(request: Request, issue_id: str, filename: str):
     zip_path = _zip_path(issue_id)
     if not zip_path.exists():
         raise HTTPException(404)
-    store.remove_attachment(zip_path, filename)
+    _require_unsigned(zip_path)
+    await _changed(store.remove_attachment(zip_path, filename), zip_path)
     attachments = store.list_attachments(zip_path)
     return templates.TemplateResponse(
         request,
@@ -320,7 +340,7 @@ async def download_attachment(issue_id: str, filename: str):
     return Response(
         content=data,
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": content_disposition("attachment", filename)},
     )
 
 
@@ -331,7 +351,7 @@ async def sign_issue(request: Request, issue_id: str):
     zip_path = _zip_path(issue_id)
     if not zip_path.exists():
         raise HTTPException(404)
-    meta, _ = store.read_issue(zip_path)
+    meta, body = store.read_issue(zip_path)
     if meta.get("signed_at"):
         raise HTTPException(403, "Already signed")
     if meta.get("type") != "report":
@@ -343,24 +363,21 @@ async def sign_issue(request: Request, issue_id: str):
 
     from datetime import datetime, timezone
     meta["signed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    store.save_signature(zip_path, png_bytes)
 
-    _, body = store.read_issue(zip_path)
-    store.write_issue(zip_path, meta, body)
-
-    # add_attachment overwrites an existing report.pdf; user-attached PDFs stay
+    # The PDF is built before anything is stored. If it fails the report is still
+    # signed (the signature must not get lost), but the failure is logged and
+    # reported; the PDF can then be made at any time with "Export PDF".
+    pdf_bytes = None
     try:
         from ..services.pdf_worker import build_issue_pdf
         pdf_bytes = await build_issue_pdf(meta, body, png_bytes, get_config().site_name)
-        store.add_attachment(zip_path, "report.pdf", pdf_bytes)
     except Exception:
-        pass
+        log.exception("Signed report %s: building report.pdf failed", issue_id)
 
-    db = await get_db()
-    await upsert_issue(db, meta, str(zip_path))
-    await db.commit()
-    asyncio.create_task(push_issue(get_config(), zip_path))
-    return JSONResponse({"ok": True, "signed_at": meta["signed_at"]})
+    # signature, signed_at and report.pdf in one write of the ZIP
+    meta = store.sign(zip_path, meta, png_bytes, pdf_bytes)
+    await _changed(meta, zip_path)
+    return JSONResponse({"ok": True, "signed_at": meta["signed_at"], "pdf": pdf_bytes is not None})
 
 
 @router.delete("/{issue_id}")
@@ -372,9 +389,9 @@ async def delete_issue(issue_id: str):
             raise HTTPException(403, "Report issues cannot be deleted")
         archive_dir = zip_path.parent / "archive"
         archive_dir.mkdir(exist_ok=True)
-        zip_path.rename(archive_dir / zip_path.name)
+        zip_path.replace(archive_dir / zip_path.name)
     db = await get_db()
     await delete_issue_from_index(db, issue_id)
-    asyncio.create_task(push_delete(get_config(), issue_id))
+    spawn(push_delete(get_config(), issue_id))
     return HTMLResponse("")
 

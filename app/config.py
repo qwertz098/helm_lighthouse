@@ -41,6 +41,8 @@ class Config(BaseModel):
     lighthouse_url: str = ""
     lighthouse_token: str = ""
     disable_notifications: bool = False
+    # Lighthouse sync in the background: retry failed pushes, pull changes (minutes)
+    sync_interval_minutes: float = 5
     # Web UI basic auth (empty = disabled)
     admin_user: str = ""
     admin_password: str = ""
@@ -107,8 +109,19 @@ def _resolve_data_path(p: Path, base: Path, legacy: Path | None = None) -> Path:
     return new
 
 
-def load_config(path: str | None = None) -> "Config":
+_PATH_FIELDS = ("issues_dir", "docs_dir", "db_path", "dashboard_file", "report_templates_file")
+
+
+def load_config(path: str | None = None, keep_paths: bool = False) -> "Config":
+    """Read config.yaml (plus environment overrides) into the singleton.
+
+    keep_paths: reload while the app is running. The data paths of the running
+    configuration stay in force — the database is open and the index points into
+    the issue folder, so new paths only apply after a restart — and no data is
+    moved or folders created.
+    """
     global _config
+    previous = _config if keep_paths else None
 
     # Docker: config path from env, fallback to local
     cfg_path = path or os.environ.get("APP_CONFIG", "config.yaml")
@@ -158,7 +171,15 @@ def load_config(path: str | None = None) -> "Config":
     if data.get("lighthouse_url") and not data.get("lighthouses"):
         data["lighthouses"] = [{"name": "Lighthouse", "url": data["lighthouse_url"], "token": data.get("lighthouse_token", "")}]
 
-    _config = Config(**data)
+    new_config = Config(**data)
+    if previous is not None:
+        for field in _PATH_FIELDS:
+            setattr(new_config, field, getattr(previous, field))
+        if not new_config.site_id:
+            new_config.site_id = previous.site_id
+        _config = new_config
+        return _config
+    _config = new_config
 
     # Relative paths are relative to the config file, not to the working directory:
     # in Docker the config lives on the /data volume while the cwd is /app, so

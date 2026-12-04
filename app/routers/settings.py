@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse
 
 from ..config import get_config, load_config
 from ..db import get_db
+from ..services.fsutil import content_disposition
 from ..services.issue_index import sync_index
 from .sync import hash_token
 
@@ -25,7 +26,8 @@ def _save(data: dict) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(yaml.dump(data, allow_unicode=True, sort_keys=False, default_flow_style=False), encoding="utf-8")
     os.replace(tmp, path)
-    load_config()  # reload singleton
+    # reload the singleton; data paths only change with a restart (the DB is open)
+    load_config(keep_paths=True)
 
 
 def _current_yaml() -> dict:
@@ -282,7 +284,7 @@ async def download_dashboard_backup(site_id: str):
     return FileResponse(
         str(dashboard_backup_path(row["site_id"])),
         media_type="application/x-yaml",
-        headers={"Content-Disposition": f'attachment; filename="dashboard-{safe}.yaml"'},
+        headers={"Content-Disposition": content_disposition("attachment", f"dashboard-{safe}.yaml")},
     )
 
 

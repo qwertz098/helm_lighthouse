@@ -1,4 +1,5 @@
-﻿import base64
+﻿import asyncio
+import base64
 import secrets
 from contextlib import asynccontextmanager
 
@@ -58,10 +59,11 @@ async def lifespan(app: FastAPI):
     db = await get_db()
     await sync_index(db, cfg.issues_dir)
 
-    if cfg.mode == "helm" and cfg.lighthouses:
-        from .services.lighthouse_client import pull_changes, push_dashboard
-        await pull_changes(cfg, db, cfg.issues_dir)
-        await push_dashboard(cfg)
+    # Lighthouse sync runs in the background (first round right away), so an
+    # unreachable Lighthouse does not hold up the start. The loop reads the config
+    # each round: Lighthouses added in the settings are picked up without a restart.
+    from .services.lighthouse_client import sync_loop
+    sync_task = asyncio.create_task(sync_loop(get_config, get_db))
 
     scheduler = None
     if not cfg.disable_notifications:
@@ -69,6 +71,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    sync_task.cancel()
     if scheduler:
         scheduler.cancel()
     await close_db()
