@@ -284,12 +284,16 @@ async def _picture(kind: str, url: str, stored: list, build):
     return have
 
 
-def _refresh_tile(url: str) -> None:
-    """After a tile was edited: look at the device again instead of trusting the cache."""
+def _refresh_tile(url: str, bg_image: str = "") -> None:
+    """After a tile was edited: fetch its pictures again instead of trusting the
+    cache - icon and preview from the device, the background from its URL."""
     url = link_url(url)
-    for kind in ("preview", "icon"):
-        _refresh.add(f"{kind}:{url}")
-        _failed.pop(f"{kind}:{url}", None)
+    keys = [f"preview:{url}", f"icon:{url}"]
+    if bg_image and not bg_image.startswith("/"):       # an uploaded picture has no source to ask
+        keys.append("bg:" + link_url(bg_image))
+    for key in keys:
+        _refresh.add(key)
+        _failed.pop(key, None)
     _pages.pop(url, None)
 
 
@@ -334,10 +338,9 @@ async def tile_bg(url: str):
     from ..services.image_cache import cached_path_for
     if not url or url not in _tile_urls("bg_image"):
         raise HTTPException(404)
-    path = cached_path_for(url)
-    if not path.is_file():
-        # fetched like the icon and the preview (same client, same patience with devices)
-        path = await _picture("bg", url, [path], lambda: _build_background(url))
+    # Kept like the icon and the preview: renewed once a day and when the tile is
+    # saved; if the picture cannot be fetched then, the copy we have is shown on.
+    path = await _picture("bg", url, [cached_path_for(url)], lambda: _build_background(url))
     if not path:
         raise HTTPException(404)
     return FileResponse(path, media_type="image/jpeg", headers=_IMG_HEADERS)
@@ -475,8 +478,7 @@ async def edit_entry(
                    enabled=(enabled.lower() == "true"))
     entries = update_entry(_path(), entry_id, updates)
     # saving a tile is also the way to say "look at the device again"
-    _refresh_tile(url)
-    _failed.pop("bg:" + bg_image, None)
+    _refresh_tile(url, bg_image)
     _schedule_push()
     return _tiles(request, entries)
 
