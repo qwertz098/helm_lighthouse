@@ -385,6 +385,7 @@ services:
 - `HELM_MODE` — `helm` oder `lighthouse`
 - `APP_CONFIG` — Pfad zur YAML-Datei
 - `HELM_ADMIN_USER` / `HELM_ADMIN_PASSWORD` — Basic Auth
+- `HELM_TILE_REDIRECTS_ANY_HOST` — Kachelbilder dürfen Weiterleitungen auf andere Hosts folgen (Standard: aus)
 
 ---
 

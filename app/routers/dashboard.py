@@ -1,5 +1,6 @@
 ﻿from ..templates import templates
 import asyncio
+import os
 import re
 import time
 from html.parser import HTMLParser
@@ -108,14 +109,42 @@ def _client():
     import httpx   # loaded on first use: not needed by installations without link tiles
     # verify=False: device web UIs usually have self-signed certificates.
     # Generous read timeout: small controllers take seconds for a TLS handshake.
-    return httpx.AsyncClient(timeout=httpx.Timeout(10, connect=4), follow_redirects=True, verify=False,
+    # Redirects are followed by _get itself, so it can check where they lead.
+    return httpx.AsyncClient(timeout=httpx.Timeout(10, connect=4), follow_redirects=False, verify=False,
                              headers={"User-Agent": "Helm/1.0"})
 
 
+_MAX_REDIRECTS = 5
+
+
+def _redirects_to_other_hosts() -> bool:
+    """HELM_TILE_REDIRECTS_ANY_HOST=1: tile pictures may follow a redirect to another
+    host. Off by default: a device (or a picture URL) could otherwise send Helm to
+    any address of the plant network. Redirects on the same host always work."""
+    return os.environ.get("HELM_TILE_REDIRECTS_ANY_HOST", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 async def _get(client, url: str, max_bytes: int, truncate: bool = False) -> tuple[bytes, str] | None:
-    """Body and final URL of a GET, or None. At most _PER_HOST requests run against
-    one device at a time, and a connection error is retried once: both are what
-    makes pictures of slow embedded web servers arrive reliably."""
+    """Body and final URL of a GET, or None. Redirects are followed only on the
+    requested host (see _redirects_to_other_hosts)."""
+    host = urlsplit(url).hostname
+    for _ in range(_MAX_REDIRECTS + 1):
+        got = await _get_once(client, url, max_bytes, truncate)
+        if not isinstance(got, str):
+            return got
+        target = urljoin(url, got)
+        if not target.lower().startswith(("http://", "https://")):
+            return None
+        if urlsplit(target).hostname != host and not _redirects_to_other_hosts():
+            return None
+        url = target
+    return None
+
+
+async def _get_once(client, url: str, max_bytes: int, truncate: bool) -> tuple[bytes, str] | str | None:
+    """One GET: (body, URL), the Location of a redirect, or None. At most _PER_HOST
+    requests run against one device at a time, and a connection error is retried
+    once: both are what makes pictures of slow embedded web servers arrive reliably."""
     import httpx
     if len(_host_limits) > 256:
         _host_limits.clear()       # requests under way keep their own semaphore
@@ -124,6 +153,8 @@ async def _get(client, url: str, max_bytes: int, truncate: bool = False) -> tupl
         for attempt in (1, 2):
             try:
                 async with client.stream("GET", url) as resp:
+                    if resp.is_redirect:
+                        return resp.headers.get("location") or None
                     if resp.status_code != 200:
                         return None
                     chunks, size = [], 0

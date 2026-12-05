@@ -71,6 +71,11 @@ notifications:
 
 Pfad zur Config-Datei über Umgebungsvariable `APP_CONFIG` änderbar (Standard: `./config.yaml`).
 
+`HELM_TILE_REDIRECTS_ANY_HOST=1` erlaubt beim Abruf von Kachelbildern (Icon, Vorschau,
+Hintergrund) Weiterleitungen auf einen anderen Host. Standard: aus – Weiterleitungen
+werden nur auf demselben Host verfolgt (z. B. http → https oder `/` → `/index.html`),
+damit ein Gerät Helm nicht an beliebige Adressen im Anlagennetz schicken kann.
+
 ## Datenformat Issues
 
 Issues werden als ZIP-Dateien gespeichert:
