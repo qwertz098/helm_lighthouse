@@ -369,13 +369,13 @@ start_lighthouse.bat ← Lighthouse auf Port 8082
 # docker-compose.yml
 services:
   helm:
-    build: .
+    image: ghcr.io/qwertz098/helm_lighthouse:latest
     ports: ["8081:8080"]
-    volumes: ["./data:/app/data"]
+    volumes: ["helm-data:/data"]
     environment:
       HELM_MODE: helm
   lighthouse:
-    build: .
+    image: ghcr.io/qwertz098/helm_lighthouse:latest
     ports: ["8082:8080"]
     environment:
       HELM_MODE: lighthouse
