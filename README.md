@@ -31,6 +31,13 @@ docker compose up -d
 
 Startet Helm auf Port `8001` und Lighthouse auf Port `8002` (im Container jeweils `8080`). Config und Daten liegen in den Volumes `helm-data` bzw. `lighthouse-data` (Pfad `/data` im Container).
 
+Die App läuft im Container als Benutzer `app` (uid 1000), nicht als root. Beim Start
+übergibt `docker-entrypoint.sh` die Datenordner (`/data` und den Ordner von
+`APP_CONFIG`) an diesen Benutzer, falls dort noch etwas root gehört – Volumes älterer
+Versionen laufen also ohne Handgriff weiter. Danach gibt der Container root ab.
+Eingebundene Host-Ordner werden dabei ebenfalls auf uid 1000 umgestellt. Für
+Fehlersuche mit root-Rechten: `docker exec -u root …`.
+
 SMTP-Passwort über Umgebungsvariable übergeben:
 
 ```bash
