@@ -19,6 +19,7 @@ list (sent as JSON), or nothing.
 This replaces FastAPI and pydantic, which cost about 11 MB of RAM for exactly this.
 """
 import inspect
+import re
 import types
 import typing
 
@@ -70,7 +71,7 @@ def _adapt(fn, path: str, status_code: int):
         kind, item = _plain_type(p.annotation)
         if kind is Request:
             plan.append((name, "request", None, None, None))
-        elif "{" + name + "}" in path:
+        elif re.search(r"\{" + name + r"(:\w+)?\}", path):      # {name} or {name:path}
             plan.append((name, "path", kind, None, _REQUIRED))
         elif isinstance(p.default, Form):
             source = "file" if isinstance(p.default, File) else "form"

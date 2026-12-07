@@ -217,6 +217,7 @@ textarea.form-control { resize: vertical; }
 
 /* ── Save feedback ────────────────────────────────────────────────────────── */
 .save-ok { color: var(--ok); font-size: 12px; font-weight: 500; }
+.save-err { color: var(--red); font-size: 12px; font-weight: 500; }
 
 /* ── Empty state ──────────────────────────────────────────────────────────── */
 .empty-state { text-align: center; padding: 60px 24px; color: var(--muted); }
@@ -454,3 +455,14 @@ img, video, canvas { max-width: 100%; }
   .link-thumb-overlay { display: none; }
   .tile-drag { padding: 6px 4px; margin: -6px -2px; font-size: 16px; color: var(--muted); }
 }
+
+/* ── PlanQ plant documentation: the page fills the window below the menu ──── */
+.app-main:has(> .plantdoc) { max-width: none; padding: 0; }
+.plantdoc { display: flex; flex-direction: column; height: calc(100dvh - 53px); }
+.plantdoc-bar {
+  display: flex; gap: 12px; align-items: center; padding: 6px 16px; font-size: 13px;
+  border-bottom: 1px solid var(--border); background: var(--surface);
+}
+.plantdoc-bar a { margin-left: auto; }
+.plantdoc-date { color: var(--muted); }
+.plantdoc-frame { flex: 1; width: 100%; border: 0; background: #fff; }

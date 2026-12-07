@@ -6,6 +6,7 @@ from starlette.templating import Jinja2Templates
 
 from .assets import FROZEN, asset as _asset
 from .config import get_config
+from .services import plantdoc as _plantdoc
 
 templates = Jinja2Templates(directory="templates")
 # in the image the templates cannot change: do not look at their files for every page
@@ -48,6 +49,7 @@ def _release_version() -> str:
 
 templates.env.globals["app_release"] = _release_version()
 templates.env.globals["asset"] = _asset
+templates.env.globals["plantdoc"] = lambda: _plantdoc.current()   # menu item PlanQ, when there is one
 templates.env.globals["site_name"] = _site_name
 templates.env.globals["app_mode"] = _app_mode
 

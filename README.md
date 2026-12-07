@@ -9,6 +9,7 @@ Intranet-Dashboard für Industrie- und OT-Umgebungen. Kombiniert einen Issue-Tra
 | **Dashboard** | Geräte-Kacheln mit Link-Vorschau (OG-Image), MJPEG-Kamera-Streams, MP4-Video-Tiles, eingebettete Charts (z. B. OPC2InfluxDB) mit Ansichts-Umschalter, VNC- (noVNC) und RDP-Zugang (Guacamole) im Vollbild-Overlay, Gruppierung, Zugangsdaten |
 | **Issues** | WYSIWYG-Editor (Tiptap), Statusverwaltung, Prioritäten, Tags, Fälligkeitsdatum, Anhänge, Archiv |
 | **Dokumente** | Datei-Browser, Upload, ZIP-Extraktion, Vorschau (PDF, Bilder, Markdown) |
+| **PlanQ** | Optional: die Anlagendoku aus PlanQ (HTML oder ZIP mit Artikelunterlagen) als eigener Menüpunkt, eingebettet |
 | **E-Mail** | Fälligkeitsalarme, tägliche/wöchentliche/monatliche/jährliche Digest-Mails |
 | **Settings** | Grafische Konfiguration, SMTP-Test, manueller Index-Sync, Issue-De-Archivierung |
 
@@ -119,6 +120,24 @@ Die Vorschau einer `link`-Kachel holt der Helm-Server selbst und speichert sie l
 Kacheln lassen sich am Griff ⠿ per Drag & Drop umsortieren, auch in eine andere Gruppe. Ganze Gruppen verschiebt man an ihrer Überschrift. Die Reihenfolge wird in `dashboard.yaml` gespeichert (Reihenfolge der `entries`).
 
 Overlays schließen über „✕ Schließen“ oder `Esc` (Bild/Video auch per Klick daneben). Eingebettete Seiten vom selben Host wie Helm laufen in einer strikten Sandbox ohne Zugriff auf Helm. Das Ziel muss das Einbetten erlauben (kein `X-Frame-Options: DENY` bzw. passende `frame-ancestors`).
+
+## PlanQ-Anlagendoku (optional)
+
+PlanQ schreibt unter *Ausgabe › Anlagendoku* das ganze Projekt als eine HTML-Datei, mit
+den Artikelunterlagen als ZIP (die Seite als Startseite, daneben Datenblätter und
+Anleitungen in Ordnern). Unter **Settings → PlanQ plant documentation** lädt man diese
+Datei hoch; danach erscheint im Menü **PlanQ** und zeigt sie eingebettet. Ohne
+hochgeladene Anlagendoku gibt es den Menüpunkt nicht.
+
+- Es gibt immer genau eine; ein neuer Upload ersetzt sie erst, wenn er vollständig
+  entpackt ist. Sie liegt in `plantdoc_dir` (Standard: `plantdoc/` neben `dashboard.yaml`).
+- Größe: wie alle Uploads begrenzt durch `max_upload_mb` (ein ZIP darf entpackt das
+  Vierfache haben). Für Anlagendokus mit vielen Unterlagen ggf. erhöhen.
+- Sicherheit: Die Anlagendoku ist PlanQs eigene App und führt Skripte aus. Helm liefert
+  sie deshalb mit `Content-Security-Policy: sandbox` aus: Sie läuft mit eigenem Ursprung,
+  kann Helms Seiten nicht lesen und keine Anfragen in Helms Namen stellen – auch wenn
+  man sie über „Open in new tab“ direkt öffnet. Einstellungen der Ansicht (z. B.
+  ausgeblendete 3D-Ebenen) merkt sie sich dadurch nicht über das Neuladen hinaus.
 
 ## Aussehen
 

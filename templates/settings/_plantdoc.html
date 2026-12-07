@@ -1,0 +1,34 @@
+<div class="card" id="plantdoc">
+  <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+    <strong>PlanQ plant documentation</strong>
+    {% if error %}<span class="save-err">{{ error }}</span>{% endif %}
+  </div>
+  <div class="card-body">
+    <p style="color:var(--muted);margin:0 0 12px">
+      The plant documentation from PlanQ (Output › Plant documentation): the HTML file, or the ZIP
+      with the articles' documents. It is shown under <strong>PlanQ</strong> in the menu; without
+      one, the menu item is hidden. A new upload replaces the current one.
+    </p>
+    {% if doc %}
+    <p style="margin:0 0 12px">
+      <a href="/plantdoc">{{ doc.name }}</a>
+      <span style="color:var(--muted)">· {{ doc.uploaded[:16] | replace("T", " ") }} · {{ (doc.size / 1048576) | round(1) }} MB</span>
+    </p>
+    {% endif %}
+    <form hx-post="/plantdoc/upload" hx-target="#plantdoc" hx-swap="outerHTML"
+          hx-encoding="multipart/form-data" hx-indicator="#plantdoc-busy" style="display:inline">
+      <label class="btn btn-primary btn-sm" style="cursor:pointer">
+        ⬆ {% if doc %}Replace{% else %}Upload{% endif %} (.html / .zip)
+        <input type="file" name="file" accept=".html,.htm,.zip" style="display:none"
+               onchange="this.closest('form').querySelector('button').click()">
+      </label>
+      <button type="submit" style="display:none"></button>
+    </form>
+    {% if doc %}
+    <button type="button" class="btn btn-secondary btn-sm"
+            hx-delete="/plantdoc" hx-target="#plantdoc" hx-swap="outerHTML"
+            hx-confirm="Remove the PlanQ plant documentation from Helm?">Remove</button>
+    {% endif %}
+    <span id="plantdoc-busy" class="htmx-indicator" style="color:var(--muted);margin-left:8px">Uploading…</span>
+  </div>
+</div>

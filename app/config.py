@@ -98,6 +98,8 @@ class Config:
     db_path: Path = Path("./data/Helm.db")
     dashboard_file: Path = Path("./data/dashboard.yaml")
     report_templates_file: Path = Path("./data/report_templates.yaml")
+    # PlanQ plant documentation ("Anlagendoku"), uploaded under Settings; menu item PlanQ
+    plantdoc_dir: Path = Path("./data/plantdoc")
     host: str = "0.0.0.0"
     port: int = 8080
     smtp: SmtpConfig = field(default_factory=SmtpConfig)
@@ -117,6 +119,7 @@ docs_dir: /data/docs
 db_path: /data/Helm.db
 dashboard_file: /data/dashboard.yaml
 report_templates_file: /data/report_templates.yaml
+plantdoc_dir: /data/plantdoc
 host: 0.0.0.0
 port: 8080
 
@@ -161,7 +164,7 @@ def _resolve_data_path(p: Path, base: Path, legacy: Path | None = None) -> Path:
     return new
 
 
-_PATH_FIELDS = ("issues_dir", "docs_dir", "db_path", "dashboard_file", "report_templates_file")
+_PATH_FIELDS = ("issues_dir", "docs_dir", "db_path", "dashboard_file", "report_templates_file", "plantdoc_dir")
 
 
 def load_config(path: str | None = None, keep_paths: bool = False) -> "Config":
@@ -246,6 +249,9 @@ def load_config(path: str | None = None, keep_paths: bool = False) -> "Config":
         _config.report_templates_file = _resolve_data_path(
             _config.dashboard_file.parent / "report_templates.yaml", base,
             legacy=Path.cwd() / "data" / "report_templates.yaml")
+    # older configs lack the key: the plant documentation sits next to the dashboard
+    _config.plantdoc_dir = (_resolve_data_path(_config.plantdoc_dir, base) if "plantdoc_dir" in data
+                            else _config.dashboard_file.parent / "plantdoc")
 
     # Auto-generate site_id if missing and persist it back to config.yaml
     if not _config.site_id:
