@@ -32,6 +32,12 @@ docker compose up -d
 
 Startet Helm auf Port `8001` und Lighthouse auf Port `8002` (im Container jeweils `8080`). Config und Daten liegen in den Volumes `helm-data` bzw. `lighthouse-data` (Pfad `/data` im Container).
 
+Das Image kommt von GitHub: `ghcr.io/qwertz098/helm_lighthouse` (öffentlich, für amd64
+und arm64). Es wird bei jedem Push auf `main` gebaut; `latest` ist der Stand von `main`,
+`sha-<commit>` ein fester Stand. Aktualisieren: `docker compose pull && docker compose up -d`.
+Eine bestimmte Version: `HELM_IMAGE=ghcr.io/qwertz098/helm_lighthouse:sha-65bdd1d docker compose up -d`.
+Selbst gebaut statt geladen: `docker build -t helm-lighthouse .` und `HELM_IMAGE=helm-lighthouse`.
+
 Die App läuft im Container als Benutzer `app` (uid 1000), nicht als root. Beim Start
 übergibt `docker-entrypoint.sh` die Datenordner (`/data` und den Ordner von
 `APP_CONFIG`) an diesen Benutzer, falls dort noch etwas root gehört – Volumes älterer
@@ -173,7 +179,7 @@ Empfohlen vor jedem Update: das Volume sichern. Den Namen zeigt `docker volume l
 docker run --rm -v helm_lighthouse_helm-data:/data -v "$PWD":/backup alpine tar czf /backup/helm-data.tgz -C /data .
 ```
 
-Danach wie gewohnt aktualisieren: Image neu holen bzw. bauen, `docker compose up -d`.
+Danach aktualisieren: `docker compose pull && docker compose up -d`.
 
 ### Helm und Lighthouse gemeinsam aktualisieren
 
