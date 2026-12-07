@@ -38,6 +38,11 @@ Versionen laufen also ohne Handgriff weiter. Danach gibt der Container root ab.
 Eingebundene Host-Ordner werden dabei ebenfalls auf uid 1000 umgestellt. Für
 Fehlersuche mit root-Rechten: `docker exec -u root …`.
 
+Die Compose-Dateien setzen `user: "1000:1000"`: der Container ist dann nie root, und
+die Übergabe entfällt. Ein Volume einer Version vor Dezember 2026 gehört aber noch
+root – dafür den Container einmal ohne diese Zeile starten (oder einmal
+`docker compose run --rm --user root helm true`), danach mit ihr.
+
 SMTP-Passwort über Umgebungsvariable übergeben:
 
 ```bash
