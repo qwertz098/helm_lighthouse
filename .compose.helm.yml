@@ -1,7 +1,7 @@
 services:
   helm:
     # image from GitHub (built on every push to main, amd64 and arm64);
-    # pin a release with HELM_IMAGE=ghcr.io/qwertz098/helm_lighthouse:sha-<commit>
+    # pin a release with HELM_IMAGE=ghcr.io/qwertz098/helm_lighthouse:0.1.0 (or :sha-<commit>)
     image: ${HELM_IMAGE:-ghcr.io/qwertz098/helm_lighthouse:latest}
     restart: unless-stopped
     # never root; a volume of a version before December 2026 is handed over
