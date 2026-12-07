@@ -179,6 +179,33 @@ Danach wie gewohnt aktualisieren: Image neu holen bzw. bauen, `docker compose up
 
 Das Sync-Protokoll wurde geändert (die offenen Endpunkte `/api/sync/register` und `/api/sync/list` sind entfernt, der Helm baut die ZIP-URL selbst). **Helm- und Lighthouse-Instanzen müssen gemeinsam aktualisiert werden**, sonst schlägt der Sync fehl. Daten gehen dabei nicht verloren.
 
+## Versionen
+
+Versionsnummern nach Semantic Versioning (`MAJOR.MINOR.PATCH`), Änderungen stehen im
+[CHANGELOG.md](CHANGELOG.md). Die laufende Version steht oben auf der Seite **Settings**
+(`v0.1.0`, oder `v0.1.0-3-gabc1234` für einen Stand nach dem Release).
+
+Docker-Images auf `ghcr.io/qwertz098/helm_lighthouse`:
+
+| Tag | Inhalt |
+|---|---|
+| `0.1.0` | genau diese Version |
+| `0.1` | neueste Version 0.1.x |
+| `latest`, `main` | aktueller Stand von `main` (auch unveröffentlichte Änderungen) |
+| `sha-<commit>` | ein einzelner Commit |
+
+Für den Betrieb eine Version festlegen (`…:0.1.0`) statt `latest`.
+
+Neue Version veröffentlichen:
+
+1. In `CHANGELOG.md` die Einträge unter *Unreleased* in einen Abschnitt mit der neuen
+   Version und dem Datum verschieben, auf `main` bringen.
+2. Tag setzen und pushen – der Workflow baut daraus die Images:
+   ```bash
+   git tag -a v0.2.0 -m "v0.2.0"
+   git push origin v0.2.0
+   ```
+
 ## IXON SecureEdge Pro
 
 Siehe [IXON_DEPLOYMENT.md](IXON_DEPLOYMENT.md) für Cross-Compile und Deployment auf `linux/arm64`.
