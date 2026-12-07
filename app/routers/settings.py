@@ -5,15 +5,17 @@ from pathlib import Path
 import yaml
 import secrets
 
-from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from ..web import Form, HTTPException, Request, Router
+from starlette.responses import HTMLResponse
 
 from ..config import get_config, load_config
 from ..db import get_db
+from ..services.fsutil import content_disposition
 from ..services.issue_index import sync_index
+from ..services.issue_store import archive_dir
 from .sync import hash_token
 
-router = APIRouter(prefix="/settings")
+router = Router(prefix="/settings")
 
 
 def _cfg_path() -> Path:
@@ -25,7 +27,8 @@ def _save(data: dict) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(yaml.dump(data, allow_unicode=True, sort_keys=False, default_flow_style=False), encoding="utf-8")
     os.replace(tmp, path)
-    load_config()  # reload singleton
+    # reload the singleton; data paths only change with a restart (the DB is open)
+    load_config(keep_paths=True)
 
 
 def _current_yaml() -> dict:
@@ -45,7 +48,7 @@ async def manual_sync(request: Request):
 
 
 def _archive_dir() -> Path:
-    return Path(get_config().issues_dir) / "archive"
+    return archive_dir(get_config().issues_dir)
 
 
 @router.get("/archive", response_class=HTMLResponse)
@@ -68,7 +71,8 @@ async def list_archive(request: Request):
 async def restore_issue(request: Request, filename: str):
     archive = _archive_dir()
     src = archive / filename
-    if not src.exists():
+    # only an archived issue ZIP by its plain name: nothing with a path in it
+    if Path(filename).name != filename or not filename.endswith(".zip") or not src.is_file():
         return HTMLResponse('<span style="color:#dc2626">File not found</span>')
     dst = Path(get_config().issues_dir) / filename
     src.rename(dst)
@@ -268,7 +272,7 @@ async def lighthouse_instances(request: Request):
 
 @router.get("/lighthouse/instances/{site_id}/dashboard")
 async def download_dashboard_backup(site_id: str):
-    from fastapi.responses import FileResponse
+    from starlette.responses import FileResponse
     from .sync import dashboard_backup_path
     db = await get_db()
     async with db.execute(
@@ -282,7 +286,7 @@ async def download_dashboard_backup(site_id: str):
     return FileResponse(
         str(dashboard_backup_path(row["site_id"])),
         media_type="application/x-yaml",
-        headers={"Content-Disposition": f'attachment; filename="dashboard-{safe}.yaml"'},
+        headers={"Content-Disposition": content_disposition("attachment", f"dashboard-{safe}.yaml")},
     )
 
 

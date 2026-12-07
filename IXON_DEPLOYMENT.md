@@ -88,6 +88,8 @@ In the IXON Cloud portal, create a new container on the SecureEdge Pro:
 
 Issues, documents, database, dashboard and settings live on the `/data` volume and carry over.
 
+Since December 2026 the app runs as user `app` (uid 1000) instead of root. On start the container hands the volumes (`/data`, and `/config` in older setups) to that user once; the first start after the update logs `[start] handing /data to user app`. Nothing to do by hand.
+
 ---
 
 ## First-run config

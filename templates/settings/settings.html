@@ -11,7 +11,7 @@
   <p style="color:var(--muted);margin:0">Changes to paths and port require a server restart.</p>
 </div>
 
-<div style="display:flex;flex-direction:column;gap:20px;max-width:760px">
+<div class="settings-stack">
 
   <!-- ── General ── -->
   <div class="card">
@@ -23,7 +23,7 @@
       <form hx-post="/settings/general"
             hx-target="#general-status"
             hx-swap="innerHTML"
-            style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            class="form-grid">
         <div class="form-group" style="grid-column:span 2">
           <label class="form-label">Site Name <span style="color:var(--muted);font-weight:400">(shown in emails)</span></label>
           <input class="form-control" name="site_name" value="{{ cfg.site_name }}">
@@ -59,7 +59,7 @@
   <div class="card">
     <div class="card-header"><strong>Appearance</strong></div>
     <div class="card-body">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+      <div class="form-grid">
         <div class="form-group">
           <label class="form-label" for="lookSel">Look</label>
           <select class="form-control" id="lookSel">
@@ -114,7 +114,7 @@
       <form hx-post="/settings/smtp"
             hx-target="#smtp-status"
             hx-swap="innerHTML"
-            style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            class="form-grid">
 
         <div style="grid-column:span 2">
           <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
@@ -168,7 +168,7 @@
       <form hx-post="/settings/notifications"
             hx-target="#notif-status"
             hx-swap="innerHTML"
-            style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            class="form-grid">
 
         <div class="form-group">
           <label class="form-label">Base URL (used in email links)</label>
@@ -225,7 +225,7 @@
       <form hx-post="/settings/security"
             hx-target="#sec-status"
             hx-swap="innerHTML"
-            style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            class="form-grid">
         <div class="form-group" style="grid-column:span 2">
           <label class="form-label">Web UI Basic Auth <span style="color:var(--muted);font-weight:400">(leave empty to disable — /api/sync is always exempt)</span></label>
         </div>
@@ -255,7 +255,7 @@
       <form hx-post="/settings/lighthouse"
             hx-target="#lh-status"
             hx-swap="innerHTML"
-            style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            class="form-grid">
 
         <div class="form-group" style="grid-column:span 2">
           <label class="form-label">Mode</label>
@@ -273,7 +273,7 @@
           <label class="form-label" style="margin-bottom:8px">Connected Lighthouses <span style="color:var(--muted);font-weight:400">(Helm pushes to each on save/delete)</span></label>
           <div id="lh-connections" style="display:flex;flex-direction:column;gap:8px">
             {% for lh in cfg.lighthouses %}
-            <div class="lh-row" style="display:grid;grid-template-columns:1fr 2fr 2fr auto;gap:8px;align-items:center">
+            <div class="lh-row">
               <input class="form-control" name="lh_name" placeholder="Name" value="{{ lh.name }}">
               <input class="form-control" name="lh_url" placeholder="http://..." value="{{ lh.url }}">
               <input class="form-control" type="password" name="lh_token" placeholder="Token" value="{{ lh.token }}" autocomplete="new-password">
@@ -310,7 +310,7 @@
         <form hx-post="/settings/lighthouse/register"
               hx-target="#lh-token-result"
               hx-swap="innerHTML"
-              style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">
+              class="form-grid form-grid-auto">
           <div class="form-group" style="margin:0">
             <label class="form-label">Site Name</label>
             <input class="form-control" name="site_name" placeholder="Busto">
@@ -407,6 +407,9 @@
     </div>
   </div>
 
+  <!-- ── PlanQ plant documentation ── -->
+  {% with doc = plantdoc(), error = "" %}{% include "settings/_plantdoc.html" %}{% endwith %}
+
   <!-- ── Report Templates ── -->
   <div class="card">
     <div class="card-header"><strong>Report Templates</strong></div>
@@ -428,7 +431,6 @@
 function addLighthouseRow() {
   const row = document.createElement('div');
   row.className = 'lh-row';
-  row.style.cssText = 'display:grid;grid-template-columns:1fr 2fr 2fr auto;gap:8px;align-items:center';
   row.innerHTML = `
     <input class="form-control" name="lh_name" placeholder="Name">
     <input class="form-control" name="lh_url" placeholder="http://...">

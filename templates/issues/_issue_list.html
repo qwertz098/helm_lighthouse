@@ -27,7 +27,7 @@
     {% if issue.type != 'report' %}
     <button class="btn btn-sm btn-danger"
             hx-delete="/issues/{{ issue.id }}"
-            hx-confirm="Delete this issue?"
+            hx-confirm="Delete issue '{{ issue.title or '(No title)' }}'?&#10;&#10;It is moved to the archive (Settings › Archive) and can be restored there."
             hx-target="closest .issue-row"
             hx-swap="outerHTML">✕</button>
     {% endif %}

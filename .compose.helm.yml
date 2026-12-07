@@ -2,6 +2,9 @@ services:
   helm:
     image: helm-lighthouse
     restart: unless-stopped
+    # never root; a volume of a version before December 2026 is handed over
+    # by one start without this line (docker-entrypoint.sh)
+    user: "1000:1000"
     ports:
       - "8001:8080"
     volumes:

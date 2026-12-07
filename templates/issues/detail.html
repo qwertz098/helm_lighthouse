@@ -3,8 +3,8 @@
 {% block title %}{{ meta.title or 'Issue' }} — Helm{% endblock %}
 
 {% block head %}
-<script src="/static/tiptap.bundle.js"></script>
-<script src="/static/vendor/turndown-7.2.0.js"></script>
+<script src="{{ asset('tiptap.bundle.js') }}"></script>
+<script src="{{ asset('vendor/turndown-7.2.0.js') }}"></script>
 <style>
 .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
@@ -52,7 +52,7 @@
 
   <!-- ── Metadata (multi-column) ── -->
   <div class="card">
-    <div class="card-body" style="display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1fr{% if sites %} 1fr{% endif %};gap:14px;align-items:end">
+    <div class="card-body meta-grid">
 
       <div class="form-group">
         <label class="form-label">Title</label>
@@ -193,30 +193,120 @@ const IS_SIGNED = {{ (meta.signed_at is not none and meta.signed_at) | tojson }}
 
 // ── Markdown → HTML ──────────────────────────────────────────────────────────
 function mdToHtml(md) {
+  // Reads back what Turndown writes on save (and hand-written Markdown pasted as raw
+  // text). Whatever Turndown can produce from the editor must survive the round trip:
+  // its backslash escapes, ordered and nested lists, fenced code, "_emphasis_", hard
+  // line breaks and "* * *" rules. Anything left unparsed would be saved again as
+  // plain text and pick up one more layer of escapes with every save.
   if (!md) return '<p></p>';
-  let html = md
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
-    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
-    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/^> (.+)$/gm, '<blockquote><p>$1</p></blockquote>')
-    .replace(/^---$/gm, '<hr>')
-    .replace(/^- \[x\] (.+)$/gm, '<li class="task-item"><label><input type="checkbox" checked data-task> $1</label></li>')
-    .replace(/^- \[ \] (.+)$/gm, '<li class="task-item"><label><input type="checkbox" data-task> $1</label></li>')
-    .replace(/^- (.+)$/gm, '<li>$1</li>')
-    .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) =>
-      alt ? `<figure><img src="${src}" alt="${alt}"><figcaption>${alt}</figcaption></figure>`
-          : `<img src="${src}" alt="">`)
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
-  html = html.replace(/(<li>.*?<\/li>\n?)+/gs, m => '<ul>' + m + '</ul>');
-  html = html.split('\n').map(line => {
-    if (!line.trim()) return '';
-    if (/^<(h[1-3]|ul|ol|li|blockquote|pre|hr|figure|img)/.test(line)) return line;
-    return '<p>' + line + '</p>';
-  }).join('');
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  // Finished pieces are parked behind a placeholder so later rules cannot touch them
+  const held = [];
+  const hold = html => '\u0000' + (held.push(html) - 1) + '\u0000';
+  const release = s => s.replace(/\u0000(\d+)\u0000/g, (_, n) => release(held[+n]));
+
+  // A link or image target is an address and nothing else: no parked piece inside
+  // it (that would put markup into the attribute) and no script scheme
+  const target = t => !t.includes('\u0000') && /^(https?:|mailto:|\/|#|[^:]*$)/i.test(t);
+
+  const inline = text => {
+    let s = esc(text);
+    s = s.replace(/`([^`]+)`/g, (_, code) => hold('<code>' + code + '</code>'));
+    // an escaped character is that character, never markup
+    s = s.replace(/\\(&amp;|&lt;|&gt;|&quot;|[\\`*_{}\[\]()#+\-.!~|])/g, (_, ch) => hold(ch));
+    s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, src) => target(src) ? hold(`<img src="${src}" alt="${alt}">`) : m);
+    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, href) => target(href) ? hold(`<a href="${href}">`) + label + '</a>' : m);
+    s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/__(.+?)__/g, '<strong>$1</strong>');
+    s = s.replace(/\*(.+?)\*/g, '<em>$1</em>');
+    s = s.replace(/(^|[^\w])_(.+?)_(?!\w)/g, '$1<em>$2</em>');
+    return s;
+  };
+
+  const listRe = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+  const fenceRe = /^\s*(```+|~~~+)\s*([\w-]*)\s*$/;
+  const hrRe = /^\s*(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
+  const headRe = /^(#{1,6})\s+(.*)$/;
+  const imageRe = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;
+
+  function blocks(lines) {
+    const out = [];
+    let i = 0;
+    let para = [];
+    const flush = () => {
+      if (para.length) out.push('<p>' + para.map(inline).join('<br>') + '</p>');
+      para = [];
+    };
+
+    function list(indent) {
+      const ordered = /\d/.test(lines[i].match(listRe)[2]);
+      let html = ordered ? '<ol>' : '<ul>';
+      while (i < lines.length) {
+        const m = lines[i].match(listRe);
+        if (!m) {
+          // a blank line between two items does not end the list
+          const next = !lines[i].trim() && i + 1 < lines.length && lines[i + 1].match(listRe);
+          if (next && next[1].length >= indent) { i++; continue; }
+          break;
+        }
+        if (m[1].length < indent) break;
+        if (m[1].length === indent && /\d/.test(m[2]) !== ordered) break;   // other kind: a new list
+        i++;
+        const task = m[3].match(/^\[( |x|X)\]\s+(.*)$/);
+        let item = task
+          ? `<label><input type="checkbox"${task[1] === ' ' ? '' : ' checked'} data-task> ${inline(task[2])}</label>`
+          : inline(m[3]);
+        // a deeper list belongs to this item; Turndown puts a blank line before it
+        let j = i;
+        while (j < lines.length && !lines[j].trim()) j++;
+        const sub = j < lines.length && lines[j].match(listRe);
+        if (sub && sub[1].length > indent) { i = j; item += list(sub[1].length); }
+        html += (task ? '<li class="task-item">' : '<li>') + item + '</li>';
+      }
+      return html + (ordered ? '</ol>' : '</ul>');
+    }
+
+    while (i < lines.length) {
+      const line = lines[i];
+      let m;
+      if ((m = line.match(fenceRe))) {
+        flush();
+        const code = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith(m[1])) code.push(lines[i++]);
+        i++;   // closing fence
+        out.push(`<pre><code${m[2] ? ` class="language-${m[2]}"` : ''}>` + esc(code.join('\n')) + '</code></pre>');
+      } else if (!line.trim()) {
+        flush(); i++;
+      } else if ((m = line.match(headRe))) {
+        flush(); i++;
+        out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`);
+      } else if (hrRe.test(line)) {
+        flush(); i++;
+        out.push('<hr>');
+      } else if (/^>/.test(line)) {
+        flush();
+        const quote = [];
+        while (i < lines.length && /^>/.test(lines[i])) quote.push(lines[i++].replace(/^>\s?/, ''));
+        out.push('<blockquote>' + blocks(quote) + '</blockquote>');
+      } else if (listRe.test(line)) {
+        flush();
+        out.push(list(line.match(listRe)[1].length));
+      } else if ((m = line.trim().match(imageRe))) {
+        flush(); i++;
+        const alt = esc(m[1]), src = esc(m[2]);
+        out.push(alt ? `<figure><img src="${src}" alt="${alt}"><figcaption>${alt}</figcaption></figure>`
+                     : `<img src="${src}" alt="">`);
+      } else {
+        para.push(line.replace(/\s+$/, ''));   // two trailing blanks = hard break; lines are joined with <br>
+        i++;
+      }
+    }
+    flush();
+    return out.join('');
+  }
+
+  const html = release(blocks(md.replace(/\u0000/g, '').replace(/\r\n?/g, '\n').split('\n')));
   return html || '<p></p>';
 }
 
@@ -273,8 +363,8 @@ document.getElementById('toolbar').addEventListener('click', e => {
   else if (a === 'codeBlock')   editor.chain().focus().toggleCodeBlock().run();
   else if (a === 'hr')     editor.chain().focus().setHorizontalRule().run();
   else if (a === 'link') {
-    const url = prompt('Enter URL:');
-    if (url) editor.chain().focus().setLink({ href: url }).run();
+    promptDialog({ text: 'Link URL', value: editor.getAttributes('link').href || '', placeholder: 'https://…' })
+      .then(url => { if (url) editor.chain().focus().setLink({ href: url }).run(); });
   }
   else if (a === 'image')  document.getElementById('img-upload').click();
 });
@@ -297,15 +387,26 @@ document.getElementById('editor').addEventListener('paste', async e => {
 });
 
 async function uploadAndInsertImage(file) {
-  const reader = new FileReader();
-  reader.onload = async ev => {
+  {
+    // sent as a file, not as base64 text: a text field ends at 1 MB on the server
     const fd = new FormData();
-    fd.append('data', ev.target.result);
-    fd.append('filename', file.name);
-    const res = await fetch(`/issues/${ISSUE_ID}/images`, { method: 'POST', body: fd });
-    if (!res.ok) return;
+    fd.append('file', file, file.name || 'image.png');
+    let res;
+    try {
+      res = await fetch(`/issues/${ISSUE_ID}/images`, { method: 'POST', body: fd });
+    } catch (_) {
+      showToast('Image not uploaded: server not reachable', 'error');
+      return;
+    }
+    if (!res.ok) {
+      let why = '';
+      try { why = (await res.json()).detail || ''; } catch (_) { /* not JSON */ }
+      showToast('Image not uploaded: ' + (typeof why === 'string' && why ? why : `error ${res.status}`), 'error');
+      return;
+    }
     const { url } = await res.json();
-    const caption = prompt('Image caption (optional):') || '';
+    const caption = ((await promptDialog({ text: 'Image caption (optional)', ok: 'Insert' })) || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     // Insert as figure with figcaption via raw HTML, or plain img if no caption
     if (caption) {
       editor.chain().focus().insertContent(
@@ -314,8 +415,7 @@ async function uploadAndInsertImage(file) {
     } else {
       editor.chain().focus().setImage({ src: url, alt: '' }).run();
     }
-  };
-  reader.readAsDataURL(file);
+  }
 }
 
 // ── Image caption — click figcaption to edit ─────────────────────────────────
@@ -546,7 +646,7 @@ function buildRaw() {
 
 function applyRaw(raw) {
   const match = raw.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
-  if (!match) { alert('Could not parse — must start with ---\\nfront-matter\\n---'); return; }
+  if (!match) { showToast('Could not read the text: it must start with a --- front-matter block', 'error'); return; }
   const fm = match[1];
   const body = match[2].trim();
   const get = key => { const m = fm.match(new RegExp(`^${key}:\\s*(.+)$`, 'm')); return m ? m[1].trim() : ''; };

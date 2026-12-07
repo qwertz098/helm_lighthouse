@@ -104,7 +104,7 @@ Helm C1 zu Service Unternehmen Lighthouse
 
 | Schicht       | Technologie                              |
 |---------------|------------------------------------------|
-| Backend       | Python 3.12, FastAPI, uvicorn            |
+| Backend       | Python 3.12, Starlette, uvicorn          |
 | Datenbank     | SQLite via aiosqlite                     |
 | Speicher      | ZIP-Dateien (issue.md + images + PDF)    |
 | Frontend      | HTMX, Jinja2-Templates, TipTap-Editor    |
@@ -285,9 +285,8 @@ Helm (Busto)          Lighthouse
 
 ## API-Dokumentation
 
-FastAPI generiert automatisch eine vollständige OpenAPI/Swagger-Dokumentation.
-
-![API Docs](docs/screenshots/11_docs.png)
+Die App läuft seit dem Umbau auf reines Starlette (rund 18 MB weniger RAM); die
+automatisch erzeugte Swagger-Seite unter `/docs` gibt es damit nicht mehr.
 
 **Wichtige Endpunkte:**
 
@@ -386,6 +385,8 @@ services:
 - `HELM_MODE` — `helm` oder `lighthouse`
 - `APP_CONFIG` — Pfad zur YAML-Datei
 - `HELM_ADMIN_USER` / `HELM_ADMIN_PASSWORD` — Basic Auth
+- `plantdoc_dir` — Ablage der PlanQ-Anlagendoku (Menüpunkt PlanQ, Upload unter Settings)
+- `HELM_TILE_REDIRECTS_ANY_HOST` — Kachelbilder dürfen Weiterleitungen auf andere Hosts folgen (Standard: aus)
 
 ---
 

@@ -1,22 +1,35 @@
 ﻿from ..templates import templates
 import html
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, Response
+from ..web import File, Form, HTTPException, Request, Router, UploadFile
+from starlette.responses import FileResponse, HTMLResponse, Response
 
 from ..config import get_config
+from ..security import read_upload, upload_limit
 from ..services.doc_store import (
     create_folder,
     delete_path,
     extract_zip,
-    get_file,
+    file_info,
     list_dir,
     save_file,
 )
 from ..services.markdown_render import render_markdown
 
-router = APIRouter(prefix="/files")
+router = Router(prefix="/files")
 
-PREVIEW_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".md", ".txt"}
+def _decode_text(data: bytes, cut: bool = False) -> str:
+    """Text files are not always UTF-8: files written by Windows tools are usually
+    Windows-1252, which is tried next and cannot fail outright."""
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError as e:
+        if cut and e.start >= len(data) - 3:      # only the character at the cut is incomplete
+            return data[:e.start].decode("utf-8-sig")
+        return data.decode("cp1252", errors="replace")
+
+
+PREVIEW_TEXT_BYTES = 1024 * 1024
+PREVIEW_EXTENSIONS ={".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".md", ".txt"}
 
 
 @router.get("", response_class=HTMLResponse)
@@ -36,13 +49,16 @@ async def browse(request: Request, path: str = ""):
 async def raw_file(path: str = ""):
     cfg = get_config()
     try:
-        data, mime = get_file(cfg.docs_dir, path)
+        target, mime = file_info(cfg.docs_dir, path)
     except (ValueError, FileNotFoundError):
         raise HTTPException(404)
+    # Sent from disk in pieces, not loaded into memory; the browser can ask for a
+    # part (PDF viewer, resumed download) or learn that its copy is still current.
     # sandbox: an uploaded SVG/HTML opened directly cannot run script on our origin
-    return Response(content=data, media_type=mime, headers={
+    return FileResponse(target, media_type=mime, headers={
         "Content-Security-Policy": "sandbox",
         "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-cache",
     })
 
 
@@ -50,18 +66,24 @@ async def raw_file(path: str = ""):
 async def preview(request: Request, path: str = ""):
     cfg = get_config()
     try:
-        data, mime = get_file(cfg.docs_dir, path)
+        target, mime = file_info(cfg.docs_dir, path)
     except (ValueError, FileNotFoundError):
         raise HTTPException(404)
 
     filename = path.split("/")[-1]
     suffix = ("." + filename.rsplit(".", 1)[-1]).lower() if "." in filename else ""
 
+    # Only text is read here, and only its beginning; PDFs and pictures are
+    # fetched by the page itself from /files/raw.
     rendered_md = None
-    if suffix == ".md":
-        rendered_md = render_markdown(data.decode("utf-8"))
-    elif suffix == ".txt":
-        rendered_md = html.escape(data.decode("utf-8"))
+    if suffix in (".md", ".txt"):
+        with open(target, "rb") as f:
+            data = f.read(PREVIEW_TEXT_BYTES + 1)
+        cut = len(data) > PREVIEW_TEXT_BYTES
+        text = _decode_text(data[:PREVIEW_TEXT_BYTES], cut)
+        if cut:
+            text += "\n\n[… preview ends here, download the file to see all of it]"
+        rendered_md = render_markdown(text) if suffix == ".md" else html.escape(text)
 
     return templates.TemplateResponse(
         request,
@@ -79,7 +101,7 @@ async def preview(request: Request, path: str = ""):
 @router.post("/upload", response_class=HTMLResponse)
 async def upload_file(request: Request, path: str = Form(""), file: UploadFile = File(...)):
     cfg = get_config()
-    data = await file.read()
+    data = await read_upload(file)
     try:
         save_file(cfg.docs_dir, path, file.filename, data)
     except ValueError as e:
@@ -91,11 +113,13 @@ async def upload_file(request: Request, path: str = Form(""), file: UploadFile =
 @router.post("/upload-zip", response_class=HTMLResponse)
 async def upload_zip(request: Request, path: str = Form(""), file: UploadFile = File(...)):
     cfg = get_config()
-    data = await file.read()
+    data = await read_upload(file)
     try:
-        extract_zip(cfg.docs_dir, path, data)
-    except (ValueError, Exception) as e:
-        raise HTTPException(400, str(e))
+        extract_zip(cfg.docs_dir, path, data, max_bytes=4 * upload_limit())
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(400, str(e) or "Invalid ZIP file")
     info = list_dir(cfg.docs_dir, path)
     return templates.TemplateResponse(request, "docs/_file_list.html", {"info": info, "preview_extensions": PREVIEW_EXTENSIONS})
 

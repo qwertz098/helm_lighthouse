@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% set active = "plantdoc" %}
+{% block title %}PlanQ — Helm{% endblock %}
+
+{% block content %}
+{# PlanQ's own app: the file itself comes with a sandbox (an origin of its own, app/routers/plantdoc.py).
+   No sandbox attribute on the frame as well: some embedded browsers refuse such frames. #}
+<div class="plantdoc">
+  <div class="plantdoc-bar">
+    <span>{{ doc.name }}</span>
+    <span class="plantdoc-date">{{ doc.uploaded[:10] }}</span>
+    <a href="/plantdoc/files/{{ doc.start | urlencode }}" target="_blank" rel="noopener">Open in new tab ↗</a>
+  </div>
+  <iframe class="plantdoc-frame" title="PlanQ plant documentation"
+          src="/plantdoc/files/{{ doc.start | urlencode }}" allow="fullscreen" referrerpolicy="no-referrer"></iframe>
+</div>
+{% endblock %}

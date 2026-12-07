@@ -9,7 +9,11 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import copy
+import re
 import yaml
+
+from .fsutil import atomic_write_text
 
 _HEADER = """\
 # Helm DASHBOARD — Device & Stream Links
@@ -83,55 +87,111 @@ def _default_content() -> str:
     return _HEADER + _EXAMPLE
 
 
-def load(path: Path) -> tuple[list[dict[str, Any]], str]:
-    """Return (entries, raw_yaml_text). Creates file with examples if missing."""
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(_default_content(), encoding="utf-8")
+_TEXT_KEYS = ("name", "url", "icon", "bg_image", "username", "password", "remarks", "group", "area", "chart_views")
 
-    raw = path.read_text(encoding="utf-8")
-    data = yaml.safe_load(raw) or {}
+
+def _parse(raw: str) -> tuple[list[dict[str, Any]], bool]:
+    """Entries of a dashboard YAML text, with defaults filled in, and whether any id
+    had to be invented. Raises ValueError (or yaml.YAMLError) for text that is not a
+    dashboard file."""
+    data = yaml.safe_load(raw)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ValueError("Top level must be a mapping with an 'entries' list")
     entries = data.get("entries") or []
+    if not isinstance(entries, list):
+        raise ValueError("'entries' must be a list")
     missing_ids = False
-    for e in entries:
+    for i, e in enumerate(entries, 1):
+        if not isinstance(e, dict):
+            raise ValueError(f"Entry {i} must be a mapping of fields (name, url, ...)")
         if not e.get("id"):
             e["id"] = str(uuid.uuid4())
             missing_ids = True
         e["id"] = str(e["id"])
         # "key:" without a value is None in YAML; the forms would show and save it as "None"
-        for k in ("name", "url", "icon", "bg_image", "username", "password", "remarks", "group", "area", "chart_views"):
+        for k in _TEXT_KEYS:
             if e.get(k) is None:
                 e.pop(k, None)
+            else:
+                e[k] = str(e[k])   # "name: 42" or "password: 1234" are numbers in YAML
         e.setdefault("type", "link")
         e.setdefault("name", "Unnamed")
-        e.setdefault("url", "")
-        e.setdefault("icon", "")
-        e.setdefault("bg_image", "")
-        e.setdefault("username", "")
-        e.setdefault("password", "")
-        e.setdefault("remarks", "")
-        e.setdefault("group", "")
-        e.setdefault("area", "")
-        e.setdefault("chart_views", "")
+        for k in _TEXT_KEYS[1:]:
+            e.setdefault(k, "")
         e.setdefault("enabled", True)
+    return entries, missing_ids
+
+
+def link_url(url: str) -> str:
+    """The address a URL typed into a tile stands for - the one rule for the link in
+    the page and for what Helm fetches: http(s) and paths on this host as they are,
+    a bare "host[:port]/path" gets https://, any other scheme (javascript:, data:,
+    file:) is not a link: about:blank."""
+    url = (url or "").strip()
+    if url.lower().startswith(("http://", "https://", "/")):
+        return url
+    # "host:8080" is a port, not a scheme
+    if not url or re.match(r"[a-z][a-z0-9+.-]*:(?!\d)", url, re.I):
+        return "about:blank"
+    return "https://" + url
+
+
+_cache: list = []   # [(path, mtime, size), entries, raw text] of the last file read
+
+
+class DashboardBroken(ValueError):
+    """dashboard.yaml cannot be read; it has to be repaired in the raw editor first."""
+
+
+def load(path: Path, for_change: bool = False) -> tuple[list[dict[str, Any]], str]:
+    """Return (entries, raw_yaml_text). Creates file with examples if missing.
+
+    A file that cannot be parsed (edited by hand on disk) yields no entries instead
+    of an error, so the dashboard and its raw editor stay reachable to repair it.
+    With `for_change` it raises DashboardBroken instead: whoever is about to write
+    the entries back would otherwise replace the broken file by an empty list.
+    """
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(path, _default_content())
+
+    # Parsing YAML is slow and the file is read for every tile picture: the parsed
+    # result is kept until the file changes (also when it is edited on disk).
+    st = path.stat()
+    stamp = (str(path), st.st_mtime_ns, st.st_size)
+    if _cache and _cache[0] == stamp:
+        return copy.deepcopy(_cache[1]), _cache[2]
+
+    raw = path.read_text(encoding="utf-8")
+    try:
+        entries, missing_ids = _parse(raw)
+    except (ValueError, yaml.YAMLError) as e:
+        if for_change:
+            raise DashboardBroken(
+                f"dashboard.yaml cannot be read ({e}). Nothing was changed: "
+                "repair the file under Edit YAML first.") from None
+        return [], raw
     if missing_ids:
         # Persist now, otherwise every load invents new ids and edit/delete never match
         _write_entries(path, entries)
-        raw = path.read_text(encoding="utf-8")
+        return load(path, for_change)
+    _cache[:] = [stamp, copy.deepcopy(entries), raw]
     return entries, raw
 
 
 def save_raw(path: Path, raw: str) -> list[dict[str, Any]]:
-    """Validate and save raw YAML text. Returns parsed entries."""
-    data = yaml.safe_load(raw)  # raises on invalid YAML
-    if data is not None and not isinstance(data, dict):
-        raise ValueError("Top level must be a mapping with an 'entries' list")
-    path.write_text(raw, encoding="utf-8")
+    """Validate and save raw YAML text. Returns parsed entries.
+
+    Nothing is written unless the whole text is a valid dashboard file."""
+    _parse(raw)  # raises on invalid YAML or a wrong structure
+    atomic_write_text(path, raw)
     return load(path)[0]
 
 
 def add_entry(path: Path, entry: dict[str, Any]) -> list[dict[str, Any]]:
-    entries, raw = load(path)
+    entries, _ = load(path, for_change=True)
     entry["id"] = str(uuid.uuid4())
     entries.append(entry)
     _write_entries(path, entries)
@@ -139,7 +199,7 @@ def add_entry(path: Path, entry: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def update_entry(path: Path, entry_id: str, updates: dict[str, Any]) -> list[dict[str, Any]]:
-    entries, _ = load(path)
+    entries, _ = load(path, for_change=True)
     for e in entries:
         if e["id"] == entry_id:
             e.update(updates)
@@ -148,7 +208,7 @@ def update_entry(path: Path, entry_id: str, updates: dict[str, Any]) -> list[dic
 
 
 def delete_entry(path: Path, entry_id: str) -> list[dict[str, Any]]:
-    entries, _ = load(path)
+    entries, _ = load(path, for_change=True)
     entries = [e for e in entries if e["id"] != entry_id]
     _write_entries(path, entries)
     return entries
@@ -160,7 +220,7 @@ def reorder(path: Path, order: list[tuple[str, str]]) -> list[dict[str, Any]]:
     The YAML list order is the display order (groups appear in order of their first
     tile). Entries not in `order` (e.g. disabled ones) keep their place at the end.
     """
-    entries, _ = load(path)
+    entries, _ = load(path, for_change=True)
     by_id = {e["id"]: e for e in entries}
     ordered = []
     for entry_id, group in order:
@@ -175,5 +235,5 @@ def reorder(path: Path, order: list[tuple[str, str]]) -> list[dict[str, Any]]:
 
 def _write_entries(path: Path, entries: list[dict]) -> None:
     body = yaml.dump({"entries": entries}, allow_unicode=True, sort_keys=False, default_flow_style=False)
-    path.write_text(_HEADER + "\n" + body, encoding="utf-8")
+    atomic_write_text(path, _HEADER + "\n" + body)
 

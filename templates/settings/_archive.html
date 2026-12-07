@@ -1,18 +1,18 @@
 {% if items %}
-<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:12px">
+<table class="table stack-table" style="margin-top:12px">
   <thead>
-    <tr style="text-align:left;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em">
-      <th style="padding:4px 8px 8px 0">Title</th>
-      <th style="padding:4px 8px 8px 0">Archived</th>
+    <tr>
+      <th>Title</th>
+      <th>Archived</th>
       <th></th>
     </tr>
   </thead>
   <tbody>
     {% for item in items %}
-    <tr style="border-top:1px solid var(--panel)" id="arc-{{ item.filename }}">
-      <td style="padding:8px 8px 8px 0;color:var(--text)">{{ item.title }}</td>
-      <td style="padding:8px 8px 8px 0;color:var(--muted)">{{ item.modified }}</td>
-      <td style="padding:8px 0;text-align:right">
+    <tr id="arc-{{ item.filename }}">
+      <td>{{ item.title }}</td>
+      <td class="muted">{{ item.modified }}</td>
+      <td class="actions">
         <button class="btn btn-secondary btn-sm"
                 hx-post="/settings/archive/{{ item.filename }}/restore"
                 hx-target="#archive-list"

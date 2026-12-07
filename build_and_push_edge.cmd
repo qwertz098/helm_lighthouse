@@ -24,8 +24,9 @@ if not defined HELM_PULLED if exist "%DIR%.git" (
     )
 )
 
-set EDGE_IP=192.168.1.1
-set IMAGE_TAG=latest
+:: EDGE_IP / IMAGE_TAG koennen wie beim .sh-Skript von aussen gesetzt werden
+if not defined EDGE_IP set EDGE_IP=192.168.1.1
+if not defined IMAGE_TAG set IMAGE_TAG=latest
 
 :: Jede Version bekommt einen eigenen Image-Namen (helm_v<Anzahl Commits>, z. B. helm_v31):
 :: der SecureEdge Pro erkennt ein Update unter gleichem Namen und Tag nicht.

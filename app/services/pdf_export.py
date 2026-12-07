@@ -15,6 +15,15 @@ def _s(text: Any) -> str:
     return s.encode("latin-1", "replace").decode("latin-1")
 
 
+def _num(value: Any) -> float:
+    """Number from a report field; text that is not a number ("2,5", "n/a") must
+    not make the whole PDF fail."""
+    try:
+        return float(str(value if value is not None else "").strip().replace(",", ".") or 0)
+    except ValueError:
+        return 0.0
+
+
 def _strip_md(body: str) -> list[tuple[str, str]]:
     """Very small markdown → (style, text) line list for the PDF body."""
     lines: list[tuple[str, str]] = []
@@ -73,7 +82,7 @@ def build_issue_pdf(meta: dict, body: str, signature_png: bytes | None, site_nam
     pdf.set_text_color(110)
     sub = ("Report · " if is_report else "") + f"ID {str(meta.get('id',''))[:8]}"
     if meta.get("signed_at"):
-        sub += f"  ·  Signed {meta['signed_at'][:10]}"
+        sub += f"  ·  Signed {str(meta['signed_at'])[:10]}"
     pdf.cell(0, 6, _s(sub))
     pdf.ln(8)
     pdf.set_draw_color(30)
@@ -111,7 +120,7 @@ def build_issue_pdf(meta: dict, body: str, signature_png: bytes | None, site_nam
     meta_pairs.append(("Created", (meta.get("created") or "")[:10]))
     meta_pairs.append(("Modified", (meta.get("modified") or "")[:10]))
     if meta.get("tags"):
-        meta_pairs.append(("Tags", ", ".join(meta["tags"])))
+        meta_pairs.append(("Tags", ", ".join(str(t) for t in meta["tags"])))
     kv_grid(meta_pairs)
 
     # ── Report fields ──
@@ -123,7 +132,7 @@ def build_issue_pdf(meta: dict, body: str, signature_png: bytes | None, site_nam
         if r.get("end"):   rp.append(("To", r["end"]))
         rp.append(("Break (min)", r.get("break_minutes", 0)))
         rp.append(("Distance (km)", r.get("km", 0)))
-        if r.get("cost_per_km"): rp.append(("EUR/km", f"{float(r['cost_per_km']):.2f}"))
+        if r.get("cost_per_km"): rp.append(("EUR/km", f"{_num(r['cost_per_km']):.2f}"))
         kv_grid(rp)
 
         positions = r.get("positions") or []
@@ -137,7 +146,7 @@ def build_issue_pdf(meta: dict, body: str, signature_png: bytes | None, site_nam
             total = 0.0
             pdf.set_text_color(30)
             for p in positions:
-                total += float(p.get("hours") or 0)
+                total += _num(p.get("hours"))
                 pdf.set_font("helvetica", "", 10)
                 pdf.cell(epw * 0.8, 6, _s(p.get("description", "")), border="B")
                 pdf.cell(epw * 0.2, 6, _s(p.get("hours", 0)), border="B", align="R")
@@ -148,8 +157,8 @@ def build_issue_pdf(meta: dict, body: str, signature_png: bytes | None, site_nam
             pdf.ln(8)
 
         expense_items = r.get("expense_items") or []
-        km = float(r.get("km") or 0)
-        cost_per_km = float(r.get("cost_per_km") or 0)
+        km = _num(r.get("km"))
+        cost_per_km = _num(r.get("cost_per_km"))
         travel_amt = km * cost_per_km
         if expense_items or travel_amt:
             heading("Expenses")
@@ -166,10 +175,10 @@ def build_issue_pdf(meta: dict, body: str, signature_png: bytes | None, site_nam
             pdf.ln(6)
             pdf.set_text_color(30)
             for ei in expense_items:
-                exp_total += float(ei.get("cost") or 0)
+                exp_total += _num(ei.get("cost"))
                 pdf.set_font("helvetica", "", 10)
                 pdf.cell(epw * 0.8, 6, _s(ei.get("description", "")), border="B")
-                pdf.cell(epw * 0.2, 6, _s(f"{float(ei.get('cost') or 0):.2f}"), border="B", align="R")
+                pdf.cell(epw * 0.2, 6, _s(f"{_num(ei.get('cost')):.2f}"), border="B", align="R")
                 pdf.ln(6)
             pdf.set_font("helvetica", "B", 10)
             pdf.cell(epw * 0.8, 6, "Total")

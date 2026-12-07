@@ -7,17 +7,17 @@ Configured in config.yaml under the smtp + notifications keys.
 """
 import asyncio
 import base64
+import json
 import logging
 import re
 import zipfile
 from datetime import date, datetime, timedelta
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from pathlib import Path
 
 from html import escape
 
 
+from .fsutil import atomic_write_text
 from .issue_store import read_issue
 from .markdown_render import render_markdown
 
@@ -31,13 +31,17 @@ async def _send(cfg, subject: str, body_html: str) -> None:
     if not smtp.enabled or not smtp.to_addresses:
         return
 
+    # mail modules are loaded with the first mail (about 2 MB): most installations never send any
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+    import aiosmtplib
+
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
     msg["From"] = smtp.from_address
     msg["To"] = ", ".join(smtp.to_addresses)
     msg.attach(MIMEText(body_html, "html", "utf-8"))
 
-    import aiosmtplib   # loaded on first mail: most installations never send any
     try:
         await aiosmtplib.send(
             msg,
@@ -192,48 +196,64 @@ async def send_digest(db, cfg, period: str) -> None:
 
 # ── Background scheduler ──────────────────────────────────────────────────────
 
+def _state_file(cfg) -> Path:
+    return Path(cfg.db_path).parent / ".notifier_state.json"
+
+
+def _load_last_run(cfg) -> dict[str, str]:
+    """Day (ISO date) each job last ran. Kept on disk so a restart during the
+    trigger hour does not send the same mails again."""
+    try:
+        data = json.loads(_state_file(cfg).read_text(encoding="utf-8"))
+        return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _due_jobs(notif, now: datetime, last_run: dict[str, str]) -> list[str]:
+    """Jobs to run now: "due" and/or "digest_<period>"."""
+    if now.hour != notif.trigger_hour:
+        return []
+    today = now.date()
+    candidates = [
+        ("due", notif.due_tomorrow),
+        ("digest_daily", notif.digest_daily),
+        ("digest_weekly", notif.digest_weekly and now.weekday() == 0),
+        ("digest_monthly", notif.digest_monthly and today.day == 1),
+        ("digest_yearly", notif.digest_yearly and today.month == 1 and today.day == 1),
+    ]
+    return [job for job, wanted in candidates if wanted and last_run.get(job) != today.isoformat()]
+
+
 async def _scheduler_loop(get_db_fn, get_cfg_fn) -> None:
     """Runs forever, waking every minute to check if any job is due."""
     log.info("Notification scheduler started")
-    last_run: dict[str, date] = {}
+    last_run: dict[str, str] | None = None
 
     while True:
-        now = datetime.now()
-        today = now.date()
-        hour = now.hour
-        cfg = get_cfg_fn()
-        notif = cfg.notifications
-
-        if not cfg.smtp.enabled:
-            await asyncio.sleep(60)
-            continue
-
-        db = await get_db_fn()
-
-        # Due-tomorrow alert — once per day at trigger_hour
-        if notif.due_tomorrow and hour == notif.trigger_hour and last_run.get("due") != today:
-            last_run["due"] = today
-            await check_due_tomorrow(db, cfg)
-
-        # Digests
-        for period in ("daily", "weekly", "monthly", "yearly"):
-            enabled = getattr(notif, f"digest_{period}", False)
-            if not enabled:
-                continue
-            if hour != notif.trigger_hour:
-                continue
-            if period == "daily" and last_run.get("digest_daily") != today:
-                last_run["digest_daily"] = today
-                await send_digest(db, cfg, "daily")
-            elif period == "weekly" and now.weekday() == 0 and last_run.get("digest_weekly") != today:
-                last_run["digest_weekly"] = today
-                await send_digest(db, cfg, "weekly")
-            elif period == "monthly" and today.day == 1 and last_run.get("digest_monthly") != today:
-                last_run["digest_monthly"] = today
-                await send_digest(db, cfg, "monthly")
-            elif period == "yearly" and today.month == 1 and today.day == 1 and last_run.get("digest_yearly") != today:
-                last_run["digest_yearly"] = today
-                await send_digest(db, cfg, "yearly")
+        # One failing round (database busy, a broken issue file, ...) must not end
+        # the scheduler for good: log it and try again next minute.
+        try:
+            cfg = get_cfg_fn()
+            if cfg.smtp.enabled:
+                if last_run is None:
+                    last_run = _load_last_run(cfg)
+                now = datetime.now()
+                for job in _due_jobs(cfg.notifications, now, last_run):
+                    last_run[job] = now.date().isoformat()
+                    try:
+                        atomic_write_text(_state_file(cfg), json.dumps(last_run))
+                    except OSError as e:
+                        log.warning("Could not save notifier state: %s", e)
+                    db = await get_db_fn()
+                    if job == "due":
+                        await check_due_tomorrow(db, cfg)
+                    else:
+                        await send_digest(db, cfg, job.removeprefix("digest_"))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Notification scheduler: round failed")
 
         await asyncio.sleep(60)
 

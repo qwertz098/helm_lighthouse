@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   {% set _sn = site_name() %}{% set _mode = app_mode() %}<title>{% if _sn and _sn != 'Helm' %}{{ _sn }} — {% endif %}{% if _mode == 'lighthouse' %}Lighthouse{% else %}Helm{% endif %}</title>
-  <script src="/static/vendor/htmx-2.0.4.min.js"></script>
+  <script src="{{ asset('vendor/htmx-2.0.4.min.js') }}"></script>
   {% set _logo = '/static/favicon_lighthouse.svg' if _mode == 'lighthouse' else '/static/favicon.svg' %}
   <link rel="icon" type="image/svg+xml" href="{{ _logo }}">
-  <script src="/static/theme.js?v=3"></script>
-  <link rel="stylesheet" href="/static/themes.css?v=3">
-  <link rel="stylesheet" href="/static/style.css?v=6">
+  <script src="{{ asset('theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ asset('themes.css') }}">
+  <link rel="stylesheet" href="{{ asset('style.css') }}">
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -18,43 +18,48 @@
       <img src="{{ _logo }}" alt="" class="navbar-logo-img">
       <span class="navbar-title">{% if _mode == 'lighthouse' %}Lighthouse{% else %}Helm{% endif %}</span>
     </div>
+    <span class="nav-current" id="navCurrent"></span>
+    <button type="button" class="nav-toggle" aria-label="Menu" aria-expanded="false">&#9776;</button>
     <div class="navbar-links">
       {% if _mode != 'lighthouse' %}{# Lighthouse has no dashboard router #}
       <a href="/dashboard" class="nav-link {% if active == 'dashboard' %}active{% endif %}">Dashboard</a>
       {% endif %}
       <a href="/issues" class="nav-link {% if active == 'issues' %}active{% endif %}">Issues</a>
       <a href="/files" class="nav-link {% if active == 'files' %}active{% endif %}">Files</a>
+      {% if plantdoc() %}<a href="/plantdoc" class="nav-link {% if active == 'plantdoc' %}active{% endif %}">PlanQ</a>{% endif %}
       <div class="nav-divider"></div>
       <a href="/settings" class="nav-link {% if active == 'settings' %}active{% endif %}">Settings</a>
     </div>
   </nav>
+  <script>document.getElementById('navCurrent').textContent = (document.querySelector('.nav-link.active') || {}).textContent || '';</script>
   <main class="app-main">
     {% block content %}{% endblock %}
   </main>
-  <script>
-  // hx-confirm questions in Helm's own dialog: the browser's confirm() is silently
-  // suppressed in some places (e.g. when Helm runs inside the IXON portal's frame).
-  document.addEventListener('htmx:confirm', e => {
-    if (!e.detail.question) return;
-    e.preventDefault();
-    const box = document.createElement('div');
-    box.className = 'confirm-backdrop';
-    box.innerHTML = '<div class="confirm-dialog" role="alertdialog" aria-modal="true">'
-      + '<p class="confirm-text"></p><div class="confirm-actions">'
-      + '<button type="button" class="btn btn-secondary btn-sm" data-answer="no">Cancel</button>'
-      + '<button type="button" class="btn btn-danger btn-sm" data-answer="yes">OK</button></div></div>';
-    box.querySelector('.confirm-text').textContent = e.detail.question;
-    const close = yes => { box.remove(); document.removeEventListener('keydown', onKey); if (yes) e.detail.issueRequest(true); };
-    const onKey = k => { if (k.key === 'Escape') close(false); };
-    box.addEventListener('click', c => {
-      if (c.target === box || c.target.dataset.answer === 'no') close(false);
-      else if (c.target.dataset.answer === 'yes') close(true);
-    });
-    document.addEventListener('keydown', onKey);
-    document.body.appendChild(box);
-    box.querySelector('[data-answer="no"]').focus();
-  });
-  </script>
+  <div id="toast" class="toast" aria-live="polite"></div>
+
+  {# One confirmation dialog and one input dialog for the whole app, opened by
+     confirmDialog() / promptDialog() in static/app.js (also for hx-confirm) #}
+  <dialog id="confirmDlg" class="confirm-dlg" aria-labelledby="confirmDlgText">
+    <form method="dialog">
+      <p id="confirmDlgText" class="confirm-dlg-text"></p>
+      <p id="confirmDlgMore" class="confirm-dlg-more"></p>
+      <div class="confirm-dlg-actions">
+        <button type="submit" value="cancel" class="btn btn-ghost btn-sm" id="confirmDlgCancel">Cancel</button>
+        <button type="submit" value="ok" class="btn btn-primary btn-sm" id="confirmDlgOk">OK</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="promptDlg" class="confirm-dlg" aria-labelledby="promptDlgText">
+    <form method="dialog">
+      <p id="promptDlgText" class="confirm-dlg-text"></p>
+      <input id="promptDlgInput" class="form-control" autocomplete="off">
+      <div class="confirm-dlg-actions">
+        <button type="submit" value="cancel" class="btn btn-ghost btn-sm" formnovalidate>Cancel</button>
+        <button type="submit" value="ok" class="btn btn-primary btn-sm" id="promptDlgOk">OK</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="{{ asset('app.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -4,27 +4,22 @@ Every endpoint here requires a per-instance Bearer token. Instance management
 (register / revoke / regenerate / dashboard backup download) lives in the
 settings router, which is behind Basic Auth.
 """
-import asyncio
 import hashlib
-import io
 import uuid
-import zipfile
-from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from ..web import File, Form, HTTPException, Request, Router, UploadFile
+from starlette.responses import FileResponse
 
 from ..config import get_config
 from ..db import get_db
+from ..security import read_upload, upload_limit
+from ..services.fsutil import atomic_write_text, spawn
 from ..services.issue_index import upsert_issue
-from ..services.issue_store import ISSUE_MD, _build_frontmatter, _parse_issue_md, is_safe_id
+from ..services import issue_store as store
+from ..services.issue_store import is_safe_id, now_iso
 
-router = APIRouter(prefix="/api/sync")
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+router = Router(prefix="/api/sync")
 
 
 def hash_token(token: str) -> str:
@@ -33,6 +28,18 @@ def hash_token(token: str) -> str:
 
 def dashboard_backup_path(site_id: str) -> Path:
     return Path(get_config().dashboard_file).parent / "dashboards" / f"{site_id}.yaml"
+
+
+async def token_known(authorization: str) -> bool:
+    """Is this the Authorization header of a registered, not revoked instance?
+    Asked before a request body is received (security.RequestGuard)."""
+    if not authorization.startswith("Bearer "):
+        return False
+    db = await get_db()
+    async with db.execute("SELECT revoked FROM sync_instances WHERE token_hash = ?",
+                          (hash_token(authorization.removeprefix("Bearer ").strip()),)) as cur:
+        row = await cur.fetchone()
+    return bool(row) and not row["revoked"]
 
 
 async def _check_auth(request: Request, db, provided_site_id: str = "") -> dict:
@@ -61,6 +68,12 @@ async def _check_auth(request: Request, db, provided_site_id: str = "") -> dict:
         if not is_safe_id(provided_site_id):
             raise HTTPException(400, "Invalid site_id")
         if not instance["site_id"]:
+            # first contact binds the id; an id that another instance already uses
+            # would give this token access to that instance's issues
+            async with db.execute("SELECT 1 FROM sync_instances WHERE site_id = ? AND site_name != ?",
+                                  (provided_site_id, instance["site_name"])) as cur:
+                if await cur.fetchone():
+                    raise HTTPException(403, "site_id belongs to another instance")
             await db.execute(
                 "UPDATE sync_instances SET site_id = ? WHERE site_name = ?",
                 (provided_site_id, instance["site_name"]),
@@ -74,7 +87,7 @@ async def _check_auth(request: Request, db, provided_site_id: str = "") -> dict:
 
     await db.execute(
         "UPDATE sync_instances SET last_seen = ? WHERE site_name = ?",
-        (_now_iso(), instance["site_name"]),
+        (now_iso(), instance["site_name"]),
     )
     await db.commit()
     return instance
@@ -93,13 +106,11 @@ async def receive_issue(
     await _check_auth(request, db, provided_site_id=site_id)
 
     cfg = get_config()
-    data = await zip_file.read()
+    data = await read_upload(zip_file)
 
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            meta, body = _parse_issue_md(zf.read(ISSUE_MD).decode("utf-8"))
-            other_files = {n: zf.read(n) for n in zf.namelist() if n != ISSUE_MD}
-    except (zipfile.BadZipFile, KeyError, UnicodeDecodeError):
+        meta, body, files = store.parse_issue_zip(data, max_bytes=4 * upload_limit())
+    except ValueError:
         raise HTTPException(400, "Invalid issue ZIP")
 
     origin_id = str(meta.get("id") or "")
@@ -120,14 +131,13 @@ async def receive_issue(
     meta["origin_id"] = origin_id
     meta["id"] = local_id
 
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(ISSUE_MD, (_build_frontmatter(meta) + body).encode("utf-8"))
-        for name, d in other_files.items():
-            zf.writestr(name, d)
-
     zip_path = Path(cfg.issues_dir) / f"issue-{local_id}.zip"
-    zip_path.write_bytes(buf.getvalue())
+    try:
+        store.store_incoming(zip_path, meta, body, files)
+    except store.IssueConflict as why:
+        # Our copy is signed or newer (edited here after the sender's last pull): it
+        # stays, and the sender gets it with its next pull. 409 = "do not send again".
+        raise HTTPException(409, f"Not stored: the issue is {why}")
 
     await upsert_issue(db, meta, str(zip_path))
     await db.commit()
@@ -135,7 +145,7 @@ async def receive_issue(
     # Chain: forward to all upstream Lighthouses
     if cfg.lighthouses:
         from ..services.lighthouse_client import push_issue
-        asyncio.create_task(push_issue(cfg, zip_path))
+        spawn(push_issue(cfg, zip_path))
 
     return {"status": "ok", "local_id": local_id}
 
@@ -155,14 +165,17 @@ async def archive_issue(request: Request, origin_id: str, site: str = ""):
     if not row:
         return {"status": "not_found"}
 
-    zip_path = Path(row["zip_path"])
-    if zip_path.exists():
-        archive_dir = zip_path.parent / "archive"
-        archive_dir.mkdir(exist_ok=True)
-        zip_path.rename(archive_dir / zip_path.name)
+    store.archive_issue(Path(row["zip_path"]))
 
     await db.execute("DELETE FROM issues WHERE id = ?", (row["id"],))
     await db.commit()
+
+    # Chain: upstream Lighthouses know this issue under our local id
+    cfg = get_config()
+    if cfg.lighthouses:
+        from ..services.lighthouse_client import push_delete
+        spawn(push_delete(cfg, row["id"]))
+
     return {"status": "archived"}
 
 
@@ -221,5 +234,5 @@ async def receive_dashboard(
     instance = await _check_auth(request, db, provided_site_id=site_id)
     path = dashboard_backup_path(instance["site_id"])
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+    atomic_write_text(path, content)
     return {"status": "ok"}

@@ -1,13 +1,16 @@
 ﻿import os
-import re
 import subprocess
 from pathlib import Path
 
-from fastapi.templating import Jinja2Templates
+from starlette.templating import Jinja2Templates
 
+from .assets import FROZEN, asset as _asset
 from .config import get_config
+from .services import plantdoc as _plantdoc
 
 templates = Jinja2Templates(directory="templates")
+# in the image the templates cannot change: do not look at their files for every page
+templates.env.auto_reload = not FROZEN
 
 def _site_name() -> str:
     try:
@@ -21,16 +24,7 @@ def _app_mode() -> str:
     except Exception:
         return "helm"
 
-def _safe_url(url: str) -> str:
-    """Blocks javascript:/data: etc. in href/src; scheme-less hosts get https://."""
-    url = (url or "").strip()
-    # "/path" (same host, e.g. a reverse-proxied stream) and "//host/path" are http(s) too
-    if url.lower().startswith(("http://", "https://", "/")):
-        return url
-    # any other scheme (javascript:, data:, vbscript:) — but "host:8080" is a port
-    if not url or re.match(r"[a-z][a-z0-9+.-]*:(?!\d)", url, re.I):
-        return "about:blank"
-    return "https://" + url
+from .services.dashboard_store import link_url as _safe_url
 
 templates.env.filters["safe_url"] = _safe_url
 
@@ -54,6 +48,8 @@ def _release_version() -> str:
 
 
 templates.env.globals["app_release"] = _release_version()
+templates.env.globals["asset"] = _asset
+templates.env.globals["plantdoc"] = lambda: _plantdoc.current()   # menu item PlanQ, when there is one
 templates.env.globals["site_name"] = _site_name
 templates.env.globals["app_mode"] = _app_mode
 

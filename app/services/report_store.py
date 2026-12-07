@@ -4,6 +4,8 @@ from pathlib import Path
 
 import yaml
 
+from .fsutil import atomic_write_text
+
 _HEADER = "# Helm Report-Vorlagen\n\n"
 
 
@@ -23,10 +25,7 @@ def load_templates(path: Path) -> list[dict]:
 
 def save_templates(path: Path, templates: list[dict]):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        _HEADER + yaml.dump({"templates": templates}, allow_unicode=True, sort_keys=False),
-        encoding="utf-8",
-    )
+    atomic_write_text(path, _HEADER + yaml.dump({"templates": templates}, allow_unicode=True, sort_keys=False))
 
 
 def get_template(path: Path, template_id: str) -> dict | None:

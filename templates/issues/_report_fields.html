@@ -399,7 +399,7 @@ async function submitSignature() {
   try {
     await saveIssue();
   } catch (err) {
-    alert('Save failed before signing: ' + err.message);
+    showToast('Save failed before signing: ' + err.message, 'error');
     reset(); return;
   }
 
@@ -409,11 +409,11 @@ async function submitSignature() {
   try {
     blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
   } catch (err) {
-    alert('Could not capture signature: ' + err.message);
+    showToast('Could not capture signature: ' + err.message, 'error');
     reset(); return;
   }
   if (!blob || blob.size < 100) {
-    alert('Please draw your signature before signing.');
+    showToast('Please draw your signature before signing.', 'error');
     reset(); return;
   }
 
@@ -426,11 +426,11 @@ async function submitSignature() {
       location.reload();
     } else {
       const txt = await res.text();
-      alert('Sign failed: ' + txt);
+      showToast('Sign failed: ' + txt.slice(0, 200), 'error');
       reset();
     }
   } catch (err) {
-    alert('Network error while signing: ' + err.message);
+    showToast('Network error while signing: ' + err.message, 'error');
     reset();
   }
 }
