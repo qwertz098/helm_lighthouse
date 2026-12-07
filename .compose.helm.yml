@@ -1,6 +1,8 @@
 services:
   helm:
-    image: helm-lighthouse
+    # image from GitHub (built on every push to main, amd64 and arm64);
+    # pin a release with HELM_IMAGE=ghcr.io/qwertz098/helm_lighthouse:sha-<commit>
+    image: ${HELM_IMAGE:-ghcr.io/qwertz098/helm_lighthouse:latest}
     restart: unless-stopped
     # never root; a volume of a version before December 2026 is handed over
     # by one start without this line (docker-entrypoint.sh)
@@ -9,7 +11,6 @@ services:
       - "8001:8080"
     volumes:
       - helm-data:/data
-    build: .
     environment:
       HELM_MODE: helm
       HELM_SITE_NAME: Busto
