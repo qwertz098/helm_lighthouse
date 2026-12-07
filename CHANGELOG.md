@@ -16,6 +16,7 @@ Dashboard, Issues, Dokumente, E-Mail-Benachrichtigungen, Sync zwischen Helm und 
 - Dialoge und Darstellung wie in OPC2Influx, Layout für Handy und Tablet.
 - `HELM_TILE_REDIRECTS_ANY_HOST`: Kachelbilder dürfen Weiterleitungen auf andere Hosts folgen.
 - Docker-Images mit Versions-Tags (`0.1.0`, `0.1`) auf `ghcr.io/qwertz098/helm_lighthouse`.
+- Die Compose-Dateien laden das Image von GHCR statt es lokal zu bauen; `HELM_IMAGE` legt eine Version fest.
 
 ### Behoben
 - Datenverlust und Lücken beim Sync, verlustfreie Rundreise im Issue-Editor.

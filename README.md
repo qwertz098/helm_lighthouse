@@ -34,8 +34,8 @@ Startet Helm auf Port `8001` und Lighthouse auf Port `8002` (im Container jeweil
 
 Das Image kommt von GitHub: `ghcr.io/qwertz098/helm_lighthouse` (öffentlich, für amd64
 und arm64). Es wird bei jedem Push auf `main` gebaut; `latest` ist der Stand von `main`,
-`sha-<commit>` ein fester Stand. Aktualisieren: `docker compose pull && docker compose up -d`.
-Eine bestimmte Version: `HELM_IMAGE=ghcr.io/qwertz098/helm_lighthouse:sha-65bdd1d docker compose up -d`.
+`0.1.0` eine feste Version (siehe [Versionen](#versionen)). Aktualisieren: `docker compose pull && docker compose up -d`.
+Eine bestimmte Version: `HELM_IMAGE=ghcr.io/qwertz098/helm_lighthouse:0.1.0 docker compose up -d`.
 Selbst gebaut statt geladen: `docker build -t helm-lighthouse .` und `HELM_IMAGE=helm-lighthouse`.
 
 Die App läuft im Container als Benutzer `app` (uid 1000), nicht als root. Beim Start
