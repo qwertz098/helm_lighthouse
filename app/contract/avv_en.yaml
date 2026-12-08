@@ -1,0 +1,216 @@
+language_name: English
+language_names: {de: German, en: English, it: Italian}   # for {prevailing}
+# Data processing agreement – texts as shipped, English.
+# Same blocks (same id) as avv_de.yaml and avv_it.yaml; see avv_de.yaml for how
+# own changes are kept apart from these texts.
+#
+# Placeholders: {provider.company}, {provider.address}, {provider.contact},
+# {operator.company}, {operator.address}, {operator.contact}, {site}, {services},
+# {prevailing}.
+#
+# Note: template. Have it reviewed by a data protection or legal adviser before use.
+
+signature_labels: {operator: "Operator (controller)", provider: "Provider (processor)"}
+title: Data Processing Agreement pursuant to Art. 28 GDPR
+
+blocks:
+  - id: intro
+    rev: 1
+    title: Introduction
+    text: |
+      For the plant "{site}" the operator uses the Helm software, where applicable together with
+      OPC2Influx and a higher-level Lighthouse instance of the provider. It serves
+      - to support the commissioning of the plant,
+      - to give quick and targeted help with later faults and incidents,
+      - to monitor fault-free operation and to detect deviations early,
+      - to notify of incidents, tasks that are due and maintenance,
+      - to document faults, work and reports in a traceable way.
+
+      In doing so, the provider may gain access to personal data for which the operator is
+      responsible. This agreement governs how the provider processes these data on behalf of the
+      operator.
+
+  - id: parties
+    rev: 1
+    title: § 1 Parties
+    text: |
+      Controller (client, hereinafter "operator"):
+      {operator.company}, {operator.address}, represented by {operator.contact}
+
+      Processor (contractor, hereinafter "provider"):
+      {provider.company}, {provider.address}, represented by {provider.contact}
+
+  - id: subject
+    rev: 1
+    title: § 2 Subject matter and duration
+    text: |
+      (1) The subject matter is the operation, maintenance and remote support of Helm (issue
+      tracker, document storage, device dashboard, reports) and of the services selected in § 6 for
+      the plant "{site}", as well as supporting the operator during commissioning, faults and
+      incidents.
+
+      (2) This agreement applies as long as the provider renders services for the operator in which
+      it has access to the operator's personal data. It does not end before the data have been
+      deleted or returned in accordance with § 9.
+
+  - id: data
+    rev: 1
+    title: § 3 Nature and purpose of processing, data and data subjects
+    text: |
+      (1) Purpose: as described in the introduction – support with commissioning and incidents,
+      monitoring of operation, notification of incidents and documentation.
+
+      (2) Types of data:
+      - contact data (name, function, email address, phone number) of contact persons,
+      - contents of issues, reports and documents including names and signatures,
+      - access data and logs (user names, times of access and changes),
+      - operating and process data of the plant; as a rule they are not personal data, but may
+        allow conclusions about shifts or acting persons,
+      - if connected: camera images and streams of the plant.
+
+      (3) Data subjects: employees of the operator, employees of the provider and of commissioned
+      third parties (service technicians), other persons within the range of connected cameras.
+
+  - id: duties
+    rev: 1
+    title: § 4 Obligations of the provider
+    text: |
+      (1) The provider processes the data only on documented instructions of the operator, unless it
+      is required by law to process them otherwise.
+
+      (2) It commits all persons with access to the data to confidentiality.
+
+      (3) It assists the operator in fulfilling the rights of data subjects (Art. 12–23 GDPR) and
+      the obligations under Art. 32–36 GDPR.
+
+      (4) It informs the operator without delay if it considers an instruction to be unlawful.
+
+  - id: tom
+    rev: 1
+    title: § 5 Technical and organisational measures
+    text: |
+      (1) The provider takes appropriate measures pursuant to Art. 32 GDPR, in particular:
+      - access only via encrypted connections (HTTPS, VPN) and with personal accounts,
+      - separation of data per plant; each plant has its own revocable access key,
+      - applications run without administrator rights in isolated containers,
+      - signed reports and agreements are secured with a check value (hash), so later changes
+        can be detected,
+      - regular backups and the ability to restore them,
+      - installation of security updates.
+
+      (2) The measures may be adapted to technical progress, provided that the level of protection
+      is not reduced.
+
+  - id: local_network
+    rev: 1
+    title: § 5a Operation in the plant network
+    text: |
+      (1) Helm and OPC2Influx run in the local network of the plant. Unless a login is set up – Helm
+      offers one as an option, OPC2Influx has none of its own – anyone with access to this network
+      can reach them. Data and settings can then be viewed and changed; this also applies to backing
+      up and restoring the configuration of OPC2Influx.
+
+      (2) The operator is responsible for protecting the plant network (access restriction, network
+      segmentation, firewall, remote access only via secured connections), unless agreed otherwise.
+      The provider points out recognisable weaknesses and recommends suitable measures.
+
+      (3) The hash value of signed reports and contracts makes later changes detectable but does not
+      prevent them.
+
+  - id: subprocessors
+    rev: 1
+    title: § 6 Services and sub-processors
+    text: |
+      (1) The operator agrees to the use of the following services and sub-processors:
+
+      {services}
+
+      (2) The provider engages further or other sub-processors only after informing the operator
+      in advance; the operator may object for good cause. The provider contractually binds
+      sub-processors to at least the level of protection of this agreement.
+
+      (3) Processing outside the EU / EEA only takes place if the requirements of Art. 44 et seq.
+      GDPR are met.
+
+  - id: incidents
+    rev: 1
+    title: § 7 Notification of breaches
+    text: |
+      The provider notifies the operator of personal data breaches without undue delay, if possible
+      within 24 hours of becoming aware of them, with the information under Art. 33(3) GDPR as far
+      as known.
+
+  - id: audit
+    rev: 1
+    title: § 8 Audit rights
+    text: |
+      After timely notice, the operator may verify compliance with this agreement during normal
+      business hours. The provider makes the necessary information available. Suitable evidence
+      (e.g. certificates, audit reports) may replace an on-site audit.
+
+  - id: deletion
+    rev: 1
+    title: § 9 Deletion and return
+    text: |
+      After the end of the services the provider, at the operator's choice, returns or deletes all
+      data, unless there is a legal obligation to retain them. The data of Helm are kept in open
+      formats (ZIP files with text and attachments) and can be handed over completely.
+
+  - id: final
+    rev: 1
+    title: § 10 Final provisions
+    text: |
+      (1) Amendments and additions to this agreement, in particular to the scope in § 6, are made
+      by a new version signed by both parties; it replaces the previous version.
+
+      (2) In the event of contradictions, this agreement takes precedence over the provisions of a
+      main contract as far as the protection of personal data is concerned.
+
+      (3) Should a provision be invalid, the remainder of the agreement remains valid.
+
+  - id: language
+    rev: 2
+    title: Language versions
+    bilingual_only: true
+    text: |
+      This agreement is drawn up in two languages. The leading language is {prevailing}; it is set
+      in the left-hand column and is authoritative. In the event of discrepancies between the
+      versions, the {prevailing} version prevails.
+
+  - id: closing
+    rev: 1
+    title: Closing remarks
+    text: |
+      By signing, both parties confirm this version of the agreement. The signatures are given
+      electronically in Helm; the check value (hash) at the end of the document secures the signed
+      content. A later version only replaces this one once both parties have signed it.
+
+fields:
+  - id: influxdb
+    rev: 1
+    label: External InfluxDB (OPC2Influx)
+    provider: ""
+    purpose: Storage of measured and process data of the plant for trend displays and evaluations
+    location: ""
+    selected: false
+  - id: ixon
+    rev: 1
+    label: IXON (remote access)
+    provider: IXON B.V., Netherlands
+    purpose: Secured remote access (VPN) to the plant and operation of the software on the IXON SecureEdge
+    location: EU
+    selected: true
+  - id: hosting
+    rev: 1
+    label: Hosting of the Lighthouse
+    provider: ""
+    purpose: Operation of the Lighthouse instance that brings together issues, reports and backups of the plant
+    location: ""
+    selected: true
+  - id: smtp
+    rev: 1
+    label: Email delivery (SMTP)
+    provider: ""
+    purpose: Sending notifications of incidents, tasks that are due and summaries
+    location: ""
+    selected: true

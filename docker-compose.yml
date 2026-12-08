@@ -38,11 +38,15 @@ services:
       - "8001:8080"
     volumes:
       - helm-data:/data
+    # OPC2Influx on the same host: its configuration is part of Helm's backups
+    # (Settings › Backup); "host.docker.internal" is the host seen from the container
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - lighthouse
     environment:
       HELM_MODE: helm
-      HELM_SITE_NAME: Busto
+      HELM_SITE_NAME: Helm
       SMTP_ENABLED: "true"
       SMTP_HOST: mail.gmx.net
       SMTP_PORT: "587"

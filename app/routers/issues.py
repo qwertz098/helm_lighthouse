@@ -90,11 +90,14 @@ async def list_issues(
     # Collect sites for the filter dropdown (only relevant in lighthouse mode)
     cfg = get_config()
     sites: list[dict] = []
+    site_names: dict[str, str] = {}      # origin_site -> Helm, shown on every row
     if cfg.mode == "lighthouse":
         async with db.execute(
-            "SELECT site_name, site_id FROM sync_instances WHERE revoked = 0 ORDER BY site_name"
+            "SELECT site_name, site_id, revoked FROM sync_instances ORDER BY site_name"
         ) as cur:
-            sites = [{"name": r[0], "id": r[1]} for r in await cur.fetchall()]
+            rows = await cur.fetchall()
+        sites = [{"name": r[0], "id": r[1]} for r in rows if not r[2]]
+        site_names = {r[1]: r[0] for r in rows if r[1]}
 
     from ..services.report_store import load_templates as _load_tpl
     report_templates = _load_tpl(cfg.report_templates_file)
@@ -103,6 +106,8 @@ async def list_issues(
         "issues": issues,
         "today": date.today().isoformat(),
         "sites": sites,
+        "site_names": site_names,
+        "lighthouse": cfg.mode == "lighthouse",
         "report_templates": report_templates,
         "filters": {
             "status": status,
@@ -162,6 +167,9 @@ async def issue_detail(request: Request, issue_id: str):
     if not zip_path.exists():
         raise HTTPException(404, "Issue not found")
     meta, body = store.read_issue(zip_path)
+    if meta.get("type") == "contract":
+        from starlette.responses import RedirectResponse
+        return RedirectResponse(f"/contract/{issue_id}", status_code=303)
     attachments = store.list_attachments(zip_path)
 
     cfg = get_config()
@@ -174,6 +182,10 @@ async def issue_detail(request: Request, issue_id: str):
             sites = [{"name": r[0], "id": r[1]} for r in await cur.fetchall()]
 
     signature_b64 = None
+    seal_check = None
+    if meta.get("signed_at"):
+        from ..services import report_seal
+        seal_check = report_seal.check(zip_path)
     if meta.get("type") == "report" and meta.get("signed_at"):
         import base64 as _b64
         sig = store.get_signature(zip_path)
@@ -190,6 +202,7 @@ async def issue_detail(request: Request, issue_id: str):
             "issue_id": issue_id,
             "sites": sites,
             "signature_b64": signature_b64,
+            "seal_check": seal_check,
         },
     )
 
@@ -237,6 +250,8 @@ async def save_issue(
 
     if meta.get("signed_at"):
         raise HTTPException(403, "Issue is signed and locked")
+    if meta.get("type") == "contract":
+        raise HTTPException(403, "Contracts are edited under /contract")
 
     meta["title"] = title
     meta["status"] = status
@@ -375,6 +390,10 @@ async def sign_issue(request: Request, issue_id: str):
         raise HTTPException(400, "Signature must be a PNG image")
 
     meta["signed_at"] = store.now_iso()
+    # hash over what is signed (all files incl. the signature); printed in the PDF
+    from ..services import report_seal
+    files = {**store._read_files(zip_path), store.SIGNATURE_PATH: png_bytes}
+    meta["seal"] = {"hash": report_seal.content_hash(meta, body, files), "pdf": ""}
 
     # The PDF is built before anything is stored. If it fails the report is still
     # signed (the signature must not get lost), but the failure is logged and
@@ -394,7 +413,9 @@ async def sign_issue(request: Request, issue_id: str):
     if now_meta.get("modified") != meta.get("modified"):
         raise HTTPException(409, "The report was changed while it was being signed. Reload the page and sign again.")
 
-    # signature, signed_at and report.pdf in one write of the ZIP
+    meta["seal"] = report_seal.make(meta, body, files, pdf_bytes)
+
+    # signature, signed_at, seal and report.pdf in one write of the ZIP
     meta = store.sign(zip_path, meta, png_bytes, pdf_bytes)
     await _changed(meta, zip_path)
     return JSONResponse({"ok": True, "signed_at": meta["signed_at"], "pdf": pdf_bytes is not None})
@@ -405,8 +426,8 @@ async def delete_issue(issue_id: str):
     zip_path = _zip_path(issue_id)
     if zip_path.exists():
         meta, _ = store.read_issue(zip_path)
-        if meta.get("type") == "report":
-            raise HTTPException(403, "Report issues cannot be deleted")
+        if meta.get("type") in ("report", "contract"):
+            raise HTTPException(403, "Reports and contracts cannot be deleted")
         store.archive_issue(zip_path)
     db = await get_db()
     await delete_issue_from_index(db, issue_id)

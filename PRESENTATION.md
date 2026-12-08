@@ -264,7 +264,7 @@ Vollständige Konfiguration über die Web-UI (kein manuelles Editieren der YAML 
 Helm-Instanzen synchronisieren Issues automatisch zu einem oder mehreren Lighthouses.
 
 ```
-Helm (Busto)          Lighthouse
+Helm (Anlage)          Lighthouse
     │                     │
     ├── POST /api/sync/issues ──────────────▶ Empfang + lokale UUID-Vergabe
     ├── POST /api/sync/dashboard ─────────▶ Dashboard-YAML-Backup

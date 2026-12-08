@@ -8,7 +8,13 @@
 <div class="card" id="report-block">
   <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
     <strong>Service Report</strong>
-    {% if locked %}<span style="color:var(--dyn);font-size:0.85rem">🔒 Signed {{ meta.signed_at[:10] }}</span>{% endif %}
+    {% if locked %}<span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+      <span style="color:var(--dyn);font-size:0.85rem">🔒 Signed {{ meta.signed_at[:10] }}</span>
+      {% if seal_check and seal_check.state == 'ok' %}<span class="badge badge-ok" title="{{ seal_check.hash }}">unchanged since signing</span>
+      {% elif seal_check and seal_check.state == 'changed' %}<span class="badge badge-error" title="{{ seal_check.hash }}">changed after signing</span>
+      {% else %}<span class="badge badge-info" title="Signed before reports were hashed">no hash</span>{% endif %}
+      {% if seal_check and seal_check.pdf == false %}<span class="badge badge-error">report.pdf differs</span>{% endif %}
+    </span>{% endif %}
   </div>
   <div class="card-body" style="display:flex;flex-direction:column;gap:18px">
 

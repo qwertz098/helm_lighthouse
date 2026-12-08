@@ -1,0 +1,21 @@
+{# one party: prefix = "provider" / "operator", p = its values, ro = read-only #}
+<div class="form-group" style="grid-column:span 2">
+  <label class="form-label">Company</label>
+  <input class="form-control" name="{{ prefix }}_company" value="{{ p.company }}" {% if ro %}disabled{% endif %}>
+</div>
+<div class="form-group" style="grid-column:span 2">
+  <label class="form-label">Address</label>
+  <textarea class="form-control" name="{{ prefix }}_address" rows="2" {% if ro %}disabled{% endif %}>{{ p.address }}</textarea>
+</div>
+<div class="form-group" style="grid-column:span 2">
+  <label class="form-label">Represented by <span style="color:var(--muted);font-weight:400">(name, function)</span></label>
+  <input class="form-control" name="{{ prefix }}_contact" value="{{ p.contact }}" {% if ro %}disabled{% endif %}>
+</div>
+<div class="form-group">
+  <label class="form-label">Email</label>
+  <input class="form-control" name="{{ prefix }}_email" value="{{ p.email }}" {% if ro %}disabled{% endif %}>
+</div>
+<div class="form-group">
+  <label class="form-label">Phone</label>
+  <input class="form-control" name="{{ prefix }}_phone" value="{{ p.phone }}" {% if ro %}disabled{% endif %}>
+</div>

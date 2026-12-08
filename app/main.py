@@ -9,7 +9,7 @@ from starlette.routing import Mount
 from .assets import CachedStaticFiles, CompressMiddleware
 from .config import load_config, get_config
 from .db import get_db, close_db
-from .routers import issues, docs, plantdoc, settings
+from .routers import backup, contract, issues, docs, plantdoc, settings
 from .services.issue_index import sync_index
 from .services.notifier import start_scheduler
 
@@ -31,6 +31,9 @@ async def lifespan(app: Starlette):
     from .services.lighthouse_client import sync_loop
     sync_task = asyncio.create_task(sync_loop(get_config, get_db))
 
+    from .services.backup import backup_loop
+    backup_task = asyncio.create_task(backup_loop(get_config))
+
     scheduler = None
     if not cfg.disable_notifications:
         scheduler = start_scheduler(get_db, get_config)
@@ -38,6 +41,7 @@ async def lifespan(app: Starlette):
     yield
 
     sync_task.cancel()
+    backup_task.cancel()
     if scheduler:
         scheduler.cancel()
     await close_db()
@@ -63,12 +67,12 @@ root_router = Router()
 
 @root_router.get("/")
 async def root():
-    return RedirectResponse("/issues" if _is_lighthouse else "/dashboard")
+    return RedirectResponse("/overview" if _is_lighthouse else "/dashboard")
 
 
 routes = [Mount("/static", CachedStaticFiles(directory="static"), name="static"),
           *root_router.routes, *issues.router.routes, *docs.router.routes, *plantdoc.router.routes,
-          *settings.router.routes]
+          *settings.router.routes, *contract.router.routes, *backup.router.routes]
 exception_handlers = {HTTPException: error_response}
 
 if not _is_lighthouse:
@@ -80,8 +84,8 @@ if not _is_lighthouse:
         return JSONResponse({"detail": str(exc)}, status_code=409)
     exception_handlers[DashboardBroken] = _dashboard_broken
 else:
-    from .routers import sync as _sync
-    routes += _sync.router.routes
+    from .routers import overview as _overview, sync as _sync
+    routes += _sync.router.routes + _overview.router.routes
 
 # the first middleware is the outermost: compression, then size / login / origin
 app = Starlette(routes=routes, lifespan=lifespan, exception_handlers=exception_handlers,

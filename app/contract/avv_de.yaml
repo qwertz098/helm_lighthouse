@@ -1,0 +1,230 @@
+language_name: Deutsch
+language_names: {de: Deutsch, en: Englisch, it: Italienisch}   # für {prevailing}
+# Vertrag zur Auftragsverarbeitung – Texte ab Werk, Deutsch.
+# Dieselben Blöcke (gleiche id) gibt es in avv_en.yaml und avv_it.yaml.
+#
+# Diese Datei gehört zur Software und wird mit jedem Update ersetzt. Eigene
+# Änderungen und Ergänzungen stehen NICHT hier, sondern in contract_texts.yaml
+# neben dashboard.yaml (Settings › Contract texts). Jeder Block und jedes Feld hat
+# eine feste `id`: Ein geänderter Text ab Werk bekommt eine höhere `rev`, ein neuer
+# Block eine neue id. So kommen Ergänzungen ab Werk dazu, ohne eigene Änderungen zu
+# überschreiben; ein eigener Text, dessen Werkstext neuer ist, wird markiert.
+#
+# Platzhalter in den Texten: {provider.company}, {provider.address}, {provider.contact},
+# {operator.company}, {operator.address}, {operator.contact}, {site}, {services}
+# (die Liste der gewählten Dienste und Unterauftragsverarbeiter), {prevailing}
+# (bei zweisprachigen Verträgen: die maßgebliche Sprache).
+#
+# Hinweis: Vorlage. Vor der Verwendung von einer Datenschutz- oder Rechtsberatung prüfen lassen.
+
+signature_labels: {operator: "Betreiber (Verantwortlicher)", provider: "Anbieter (Auftragsverarbeiter)"}
+title: Vertrag zur Auftragsverarbeitung gemäß Art. 28 DSGVO
+
+blocks:
+  - id: intro
+    rev: 1
+    title: Einleitung
+    text: |
+      Der Betreiber setzt für die Anlage „{site}“ die Software Helm ein, gegebenenfalls zusammen mit
+      OPC2Influx und einer übergeordneten Lighthouse-Instanz des Anbieters. Sie dient dazu,
+      - die Inbetriebnahme der Anlage zu unterstützen,
+      - bei späteren Störungen und Vorfällen schnell und gezielt helfen zu können,
+      - den fehlerfreien Betrieb zu überwachen und Abweichungen früh zu erkennen,
+      - bei Vorkommnissen, fälligen Aufgaben und Wartungen zu benachrichtigen,
+      - Störungen, Arbeiten und Berichte (Reports) nachvollziehbar zu dokumentieren.
+
+      Dabei kann der Anbieter Zugriff auf personenbezogene Daten erhalten, für die der Betreiber
+      verantwortlich ist. Dieser Vertrag regelt, wie der Anbieter diese Daten im Auftrag des
+      Betreibers verarbeitet.
+
+  - id: parties
+    rev: 1
+    title: § 1 Vertragsparteien
+    text: |
+      Verantwortlicher (Auftraggeber, im Folgenden „Betreiber“):
+      {operator.company}, {operator.address}, vertreten durch {operator.contact}
+
+      Auftragsverarbeiter (Auftragnehmer, im Folgenden „Anbieter“):
+      {provider.company}, {provider.address}, vertreten durch {provider.contact}
+
+  - id: subject
+    rev: 1
+    title: § 2 Gegenstand und Dauer
+    text: |
+      (1) Gegenstand ist der Betrieb, die Wartung und die Fernbetreuung von Helm (Issue-Tracker,
+      Dokumentenablage, Geräte-Dashboard, Berichte) und der in § 6 gewählten Dienste für die Anlage
+      „{site}“ sowie die Unterstützung des Betreibers bei Inbetriebnahme, Störungen und Vorfällen.
+
+      (2) Der Vertrag gilt, solange der Anbieter für den Betreiber Leistungen erbringt, bei denen er
+      Zugriff auf personenbezogene Daten des Betreibers hat. Er endet nicht vor der Löschung oder
+      Rückgabe der Daten nach § 9.
+
+  - id: data
+    rev: 1
+    title: § 3 Art und Zweck der Verarbeitung, Daten und Betroffene
+    text: |
+      (1) Zweck: wie in der Einleitung beschrieben – Unterstützung bei Inbetriebnahme und Vorfällen,
+      Überwachung des Betriebs, Benachrichtigung bei Vorkommnissen und Dokumentation.
+
+      (2) Art der Daten:
+      - Kontaktdaten (Name, Funktion, E-Mail-Adresse, Telefonnummer) von Ansprechpartnern,
+      - Inhalte von Issues, Berichten und Dokumenten einschließlich Namen und Unterschriften,
+      - Zugangsdaten und Protokolle (Anmeldenamen, Zeitpunkte von Zugriffen und Änderungen),
+      - Betriebs- und Prozessdaten der Anlage; sie sind in der Regel nicht personenbezogen, können
+        aber Rückschlüsse auf Schichten oder handelnde Personen zulassen,
+      - sofern eingebunden: Kamerabilder und -streams der Anlage.
+
+      (3) Betroffene: Beschäftigte des Betreibers, Beschäftigte des Anbieters und von beauftragten
+      Dritten (Servicetechniker), sonstige Personen im Erfassungsbereich eingebundener Kameras.
+
+  - id: duties
+    rev: 1
+    title: § 4 Pflichten des Anbieters
+    text: |
+      (1) Der Anbieter verarbeitet die Daten nur auf dokumentierte Weisung des Betreibers, es sei
+      denn, er ist gesetzlich zu einer anderen Verarbeitung verpflichtet.
+
+      (2) Er verpflichtet alle Personen, die Zugang zu den Daten haben, zur Vertraulichkeit.
+
+      (3) Er unterstützt den Betreiber bei der Erfüllung der Rechte der Betroffenen (Art. 12–23
+      DSGVO) und bei den Pflichten nach Art. 32–36 DSGVO.
+
+      (4) Er informiert den Betreiber unverzüglich, wenn er eine Weisung für rechtswidrig hält.
+
+  - id: tom
+    rev: 1
+    title: § 5 Technische und organisatorische Maßnahmen
+    text: |
+      (1) Der Anbieter trifft angemessene Maßnahmen nach Art. 32 DSGVO, insbesondere:
+      - Zugriff nur über verschlüsselte Verbindungen (HTTPS, VPN) und mit persönlichen Zugängen,
+      - Trennung der Daten je Anlage; jede Anlage hat einen eigenen, widerrufbaren Zugangsschlüssel,
+      - Anwendungen laufen ohne Administratorrechte in abgeschotteten Containern,
+      - Unterschriebene Berichte und Verträge werden mit einem Prüfwert (Hash) gesichert,
+        nachträgliche Änderungen sind erkennbar,
+      - regelmäßige Datensicherung und Wiederherstellbarkeit,
+      - Einspielen von Sicherheitsupdates.
+
+      (2) Die Maßnahmen dürfen dem technischen Fortschritt angepasst werden, sofern das Schutzniveau
+      nicht unterschritten wird.
+
+  - id: local_network
+    rev: 1
+    title: § 5a Betrieb im Anlagennetz
+    text: |
+      (1) Helm und OPC2Influx laufen im lokalen Netz der Anlage. Ohne eingerichtete Anmeldung – Helm
+      bietet sie optional an, OPC2Influx hat keine eigene – sind sie für jeden erreichbar, der Zugang
+      zu diesem Netz hat. Daten und Einstellungen können dann eingesehen und verändert werden; das
+      gilt auch für Sicherung und Wiederherstellung der Konfiguration von OPC2Influx.
+
+      (2) Für den Schutz des Anlagennetzes (Zugangsbeschränkung, Netztrennung, Firewall, Fernzugriff
+      nur über gesicherte Verbindungen) ist der Betreiber verantwortlich, soweit nichts anderes
+      vereinbart ist. Der Anbieter weist auf erkennbare Schwachstellen hin und empfiehlt geeignete
+      Maßnahmen.
+
+      (3) Der Prüfwert (Hash) unterschriebener Berichte und Verträge macht nachträgliche Änderungen
+      erkennbar, verhindert sie aber nicht.
+
+  - id: subprocessors
+    rev: 1
+    title: § 6 Dienste und Unterauftragsverarbeiter
+    text: |
+      (1) Der Betreiber ist mit dem Einsatz der folgenden Dienste und Unterauftragsverarbeiter
+      einverstanden:
+
+      {services}
+
+      (2) Weitere oder andere Unterauftragsverarbeiter setzt der Anbieter nur ein, nachdem er den
+      Betreiber vorab informiert hat; der Betreiber kann aus wichtigem Grund widersprechen. Der
+      Anbieter verpflichtet Unterauftragsverarbeiter vertraglich mindestens auf das Schutzniveau
+      dieses Vertrags.
+
+      (3) Eine Verarbeitung außerhalb der EU / des EWR erfolgt nur, wenn die Voraussetzungen der
+      Art. 44 ff. DSGVO erfüllt sind.
+
+  - id: incidents
+    rev: 1
+    title: § 7 Meldung von Verletzungen
+    text: |
+      Der Anbieter meldet dem Betreiber Verletzungen des Schutzes personenbezogener Daten
+      unverzüglich, möglichst innerhalb von 24 Stunden nach Kenntnis, mit den Angaben nach
+      Art. 33 Abs. 3 DSGVO, soweit bekannt.
+
+  - id: audit
+    rev: 1
+    title: § 8 Kontrollrechte
+    text: |
+      Der Betreiber kann sich nach rechtzeitiger Anmeldung zu den üblichen Geschäftszeiten von der
+      Einhaltung dieses Vertrags überzeugen. Der Anbieter stellt die dafür nötigen Informationen
+      bereit. Geeignete Nachweise (z. B. Zertifikate, Prüfberichte) können eine Kontrolle vor Ort
+      ersetzen.
+
+  - id: deletion
+    rev: 1
+    title: § 9 Löschung und Rückgabe
+    text: |
+      Nach Ende der Leistungen gibt der Anbieter nach Wahl des Betreibers alle Daten zurück oder
+      löscht sie, soweit keine gesetzliche Pflicht zur Aufbewahrung besteht. Die Daten von Helm
+      liegen in offenen Formaten (ZIP-Dateien mit Text und Anhängen) und können vollständig
+      übergeben werden.
+
+  - id: final
+    rev: 1
+    title: § 10 Schlussbestimmungen
+    text: |
+      (1) Änderungen und Ergänzungen dieses Vertrags, insbesondere des Umfangs in § 6, erfolgen
+      durch eine neue Fassung, die beide Parteien unterzeichnen; sie ersetzt die vorherige Fassung.
+
+      (2) Bei Widersprüchen geht dieser Vertrag den Regelungen eines Hauptvertrags vor, soweit es um
+      den Schutz personenbezogener Daten geht.
+
+      (3) Sollte eine Bestimmung unwirksam sein, bleibt der Vertrag im Übrigen wirksam.
+
+  - id: language
+    rev: 2
+    title: Sprachfassungen
+    bilingual_only: true
+    text: |
+      Dieser Vertrag ist in zwei Sprachen abgefasst. Die führende Sprache ist {prevailing}; sie steht
+      in der linken Spalte und ist maßgeblich. Bei Abweichungen zwischen den Fassungen gilt die
+      Fassung in {prevailing}.
+
+  - id: closing
+    rev: 1
+    title: Nachwort
+    text: |
+      Beide Parteien bestätigen mit ihrer Unterschrift diese Fassung des Vertrags. Die Unterschriften
+      werden elektronisch in Helm geleistet; der Prüfwert (Hash) am Ende des Dokuments sichert den
+      unterschriebenen Inhalt. Eine spätere Fassung ersetzt diese erst, wenn beide Parteien sie
+      unterzeichnet haben.
+
+# Dienste und Unterauftragsverarbeiter: Felder mit Vorbelegung. Jeder Vertrag wählt aus,
+# welche davon gelten; eigene Felder kommen unter Settings › Contract texts dazu.
+fields:
+  - id: influxdb
+    rev: 1
+    label: Externe InfluxDB (OPC2Influx)
+    provider: ""
+    purpose: Speicherung von Mess- und Prozessdaten der Anlage für Verlaufsanzeigen und Auswertungen
+    location: ""
+    selected: false
+  - id: ixon
+    rev: 1
+    label: IXON (Fernzugriff)
+    provider: IXON B.V., Niederlande
+    purpose: Gesicherter Fernzugriff (VPN) auf die Anlage und Betrieb der Software auf dem IXON SecureEdge
+    location: EU
+    selected: true
+  - id: hosting
+    rev: 1
+    label: Hosting der Lighthouse
+    provider: ""
+    purpose: Betrieb der Lighthouse-Instanz, die Issues, Berichte und Sicherungen der Anlage zusammenführt
+    location: ""
+    selected: true
+  - id: smtp
+    rev: 1
+    label: E-Mail-Versand (SMTP)
+    provider: ""
+    purpose: Versand von Benachrichtigungen bei Vorkommnissen, fälligen Aufgaben und Zusammenfassungen
+    location: ""
+    selected: true

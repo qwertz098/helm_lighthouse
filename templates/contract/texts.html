@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% block title %}Contract texts{% endblock %}
+{% block content %}
+{% set origin_labels = {'factory': 'as shipped', 'changed': 'changed', 'own': 'own block'} %}
+<div class="flex items-center justify-between" style="margin-bottom:12px">
+  <h1 class="page-title">Contract texts</h1>
+  <a class="btn btn-secondary btn-sm" href="/contract">Contracts</a>
+</div>
+<p class="ct-muted" style="margin-top:0">
+  Texts as shipped plus your own changes, per language. Updates add new shipped blocks and fields without touching
+  your changes; where a shipped text you changed was revised, it is marked. Placeholders:
+  <code>{provider.company}</code> <code>{operator.company}</code> <code>{site}</code> <code>{services}</code> …
+</p>
+{% if locked %}<div class="card card-body" style="margin-bottom:12px">🔒 These texts come from the Lighthouse and are edited there.</div>{% endif %}
+
+<div class="ct-toolbar">
+  <div class="ct-tabs">
+    {% for code, name in languages.items() %}
+    <a class="btn btn-sm {{ 'btn-primary' if code == lang else 'btn-secondary' }}" href="/contract/texts?lang={{ code }}{% if ref and ref != code %}&ref={{ ref }}{% endif %}">{{ name }}</a>
+    {% endfor %}
+  </div>
+  <form method="get" class="ct-inline">
+    <input type="hidden" name="lang" value="{{ lang }}">
+    <label class="ct-muted">Show next to it
+      <select class="form-control form-control-sm" name="ref" onchange="this.form.submit()">
+        <option value="">—</option>
+        {% for code, name in languages.items() if code != lang %}<option value="{{ code }}" {% if code == ref %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+    </label>
+  </form>
+  <div class="ct-inline">
+    <label class="ct-muted">AI hint: translate {{ languages[lang] }} to
+      <select class="form-control form-control-sm" id="ai-target">
+        {% for code, name in languages.items() if code != lang %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="copyAiHint()" title="Copies instructions for an LLM (context, goal, adaptation to local law and articles) together with the texts">📋 AI hint</button>
+  </div>
+</div>
+
+{% for b in eff.blocks %}
+<div class="card ct-block" id="b-{{ b.id }}">
+  <form method="post" action="/contract/texts/block/{{ b.id }}">
+    <input type="hidden" name="lang" value="{{ lang }}">
+    <div class="ct-block-head">
+      <input class="form-control ct-title" name="title" value="{{ b.title }}" {% if locked %}disabled{% endif %}>
+      <span class="badge {{ 'badge-info' if b.origin == 'factory' else 'badge-warn' }}">{{ origin_labels[b.origin] }}</span>
+      {% if b.bilingual_only %}<span class="badge badge-info" title="Only in contracts with two languages">two languages only</span>{% endif %}
+      {% if b.factory_newer %}<span class="badge badge-error" title="The shipped text was revised after you changed it">shipped text is newer</span>{% endif %}
+      {% if b.missing %}<span class="badge badge-error" title="Not written in this language yet: shown in another one">not translated</span>{% endif %}
+    </div>
+    <div class="{{ 'ct-cols' if ref else '' }}">
+      <textarea class="form-control ct-text" name="text" rows="{{ [b.text.count('\n') + 2, 4] | max }}" {% if locked %}disabled{% endif %}>{{ b.text }}</textarea>
+      {% if ref %}{% set r = ref_blocks.get(b.id) %}
+      <div class="ct-ref"><strong>{{ r.title if r else '' }}</strong><pre>{{ r.text if r else '—' }}</pre></div>
+      {% endif %}
+    </div>
+    {% if b.origin == 'changed' %}
+    <details class="ct-muted"><summary>Shipped text</summary><strong>{{ b.factory_title }}</strong><pre>{{ b.factory_text }}</pre></details>
+    {% endif %}
+    {% if not locked %}
+    <div class="ct-actions">
+      <button class="btn btn-primary btn-sm" name="action" value="save">Save</button>
+      {% if b.origin == 'changed' %}<button class="btn btn-secondary btn-sm" name="action" value="reset">Back to shipped text</button>{% endif %}
+      {% if b.origin == 'own' %}<button class="btn btn-danger btn-sm" name="action" value="delete" onclick="return confirm('Delete this block in all languages?')">Delete block</button>{% endif %}
+    </div>
+    {% endif %}
+  </form>
+</div>
+{% endfor %}
+
+{% if not locked %}
+<div class="card ct-block">
+  <div class="card-header"><strong>Add a block</strong> <span class="ct-muted">(written in {{ languages[lang] }}; add the other languages afterwards)</span></div>
+  <form method="post" action="/contract/texts/block-add" class="card-body">
+    <input type="hidden" name="lang" value="{{ lang }}">
+    <label class="form-label">After
+      <select class="form-control" name="after">{% for b in eff.blocks %}<option value="{{ b.id }}" {% if loop.revindex == 2 %}selected{% endif %}>{{ b.title }}</option>{% endfor %}</select>
+    </label>
+    <input class="form-control" name="title" placeholder="Title, e.g. § 11 Video surveillance" style="margin:8px 0">
+    <textarea class="form-control" name="text" rows="4" placeholder="Text"></textarea>
+    <div class="ct-actions"><button class="btn btn-primary btn-sm">Add block</button></div>
+  </form>
+</div>
+{% endif %}
+
+<h2 class="section-title" id="fields">Services and sub-processors</h2>
+<p class="ct-muted" style="margin-top:0">Preset fields: each contract chooses which of them apply. Provider and location apply to all languages.</p>
+{% for f in eff.fields %}
+<div class="card ct-block">
+  <form method="post" action="/contract/texts/field/{{ f.id }}" class="card-body ct-field">
+    <input type="hidden" name="lang" value="{{ lang }}">
+    <label class="ct-check"><input type="checkbox" name="selected" value="1" {% if f.selected %}checked{% endif %} {% if locked %}disabled{% endif %}> chosen by default</label>
+    <input class="form-control" name="label" value="{{ f.label }}" placeholder="Service" {% if locked %}disabled{% endif %}>
+    <input class="form-control" name="provider" value="{{ f.provider }}" placeholder="Provider (company, country)" {% if locked %}disabled{% endif %}>
+    <input class="form-control" name="location" value="{{ f.location }}" placeholder="Location of the data" {% if locked %}disabled{% endif %}>
+    <input class="form-control ct-wide" name="purpose" value="{{ f.purpose }}" placeholder="Purpose" {% if locked %}disabled{% endif %}>
+    {% if ref and ref_fields.get(f.id) %}<div class="ct-wide ct-muted">{{ languages[ref] }}: {{ ref_fields[f.id].label }} — {{ ref_fields[f.id].purpose }}</div>{% endif %}
+    <div class="ct-wide ct-actions">
+      <span class="badge {{ 'badge-info' if f.origin == 'factory' else 'badge-warn' }}">{{ origin_labels.get(f.origin, f.origin) | replace('block', 'field') }}</span>
+      {% if f.factory_newer %}<span class="badge badge-error">shipped text is newer</span>{% endif %}
+      {% if f.missing %}<span class="badge badge-error">not translated</span>{% endif %}
+      {% if not locked %}
+      <button class="btn btn-primary btn-sm" name="action" value="save">Save</button>
+      {% if f.origin == 'changed' %}<button class="btn btn-secondary btn-sm" name="action" value="reset">Back to shipped</button>{% endif %}
+      {% if f.origin == 'own' %}<button class="btn btn-danger btn-sm" name="action" value="delete" onclick="return confirm('Delete this field?')">Delete</button>{% endif %}
+      {% endif %}
+    </div>
+  </form>
+</div>
+{% endfor %}
+{% if not locked %}
+<div class="card ct-block">
+  <form method="post" action="/contract/texts/field-add" class="card-body ct-field">
+    <input type="hidden" name="lang" value="{{ lang }}">
+    <label class="ct-check"><input type="checkbox" name="selected" value="1" checked> chosen by default</label>
+    <input class="form-control" name="label" placeholder="New service, e.g. Backup storage">
+    <input class="form-control" name="provider" placeholder="Provider">
+    <input class="form-control" name="location" placeholder="Location">
+    <input class="form-control ct-wide" name="purpose" placeholder="Purpose">
+    <div class="ct-wide ct-actions"><button class="btn btn-primary btn-sm">Add field</button></div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+async function copyAiHint() {
+  const target = document.getElementById('ai-target').value;
+  try {
+    const res = await fetch(`/contract/texts/ai-hint?source={{ lang }}&target=${target}`);
+    const text = await res.text();
+    await navigator.clipboard.writeText(text);
+    showToast('AI hint with the texts copied: paste it into your LLM.', 'success');
+  } catch (err) { showToast('Copy failed: ' + err.message, 'error'); }
+}
+</script>
+{% endblock %}

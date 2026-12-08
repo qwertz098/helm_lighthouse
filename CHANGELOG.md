@@ -6,6 +6,41 @@ unter **Achtung beim Update**.
 
 ## [Unreleased]
 
+### Neu
+- Lighthouse: Seite **Overview** (Startseite) über alle Helms – Summen, eine Kachel je Helm
+  mit online/zuletzt gesehen, Version und Zählern, fällige und zuletzt geänderte Einträge.
+- Lighthouse: Die Issue-Liste zeigt in jeder Zeile den Helm, von dem das Issue stammt.
+- Settings zeigen neben der Version, mit welchen Versionen der Gegenseite sie
+  zusammenarbeitet (mindestens / empfohlen). Ein Helm meldet seine Version an die Lighthouse.
+- **Verträge zur Auftragsverarbeitung** (Menü Contracts): ein- oder zweisprachig, Texte ab
+  Werk in Deutsch, Englisch und Italienisch, eigene Texte und Blöcke je Sprache, die Updates
+  nicht überschreiben; AI-hint-Button für Übersetzungen. Dienste und Unterauftragsverarbeiter
+  (u. a. externe InfluxDB für OPC2Influx, IXON, Hosting der Lighthouse, SMTP) je Vertrag
+  wählbar und ergänzbar. Unterschrift des Betreibers im Helm, Gegenzeichnung auf der
+  Lighthouse (ohne Lighthouse im Helm), Hash und Siegel, zweispaltiges PDF, neue Versionen.
+- **Unterschriebene Reports mit Hash**: Beim Unterschreiben wird ein sha256 über Inhalt,
+  Felder, Bilder, Anhänge und Unterschrift gebildet und ins report.pdf gedruckt. Helm und
+  Lighthouse zeigen, ob ein Report seither unverändert ist.
+- **Backup und Wiederherstellung** (Settings › Backup & restore): Sicherung aller Daten als
+  ZIP auf dem Server (täglich, die letzten N bleiben), als Download und vom Helm an die
+  Lighthouse, die je Helm die letzten N aufbewahrt. Wiederherstellen aus der Liste oder einer
+  hochgeladenen Datei; vorher wird der aktuelle Stand gesichert. Optional mit der
+  Konfiguration von OPC2Influx (Standard: derselbe Host, Port 8000).
+- **Dateien je Helm auf der Lighthouse**: Ordner `Helms/<Name>` unter Files, in beide
+  Richtungen abgeglichen; Senden und Übernehmen sind im Helm getrennt einschaltbar. Vom
+  Abgleich gelöschte Dateien landen in `docs-deleted`.
+- Settings › Parties: Anbieter und Betreiber. Die Lighthouse kann jedem Helm Betreiberdaten,
+  E-Mail-Einstellungen und Vertragstexte vorgeben.
+
+### Behoben
+- Ein Helm schickt einer neu eingetragenen Lighthouse (oder nach neuem Token) seinen ganzen
+  Bestand: alle Issues und Reports, die archivierten ins Archiv der Lighthouse. Bisher kamen
+  nur Issues an, die nach dem Verbinden gespeichert wurden.
+
+### Achtung beim Update
+- Die archivierte Historie geht nur an eine Lighthouse ab dieser Version; eine ältere
+  bekommt sie, sobald sie aktualisiert ist. Alles andere funktioniert auch gemischt.
+
 ## [0.1.0] – 2026-12-07
 
 Erste Version mit Versionsnummer. Enthält den bisherigen Stand von Helm und Lighthouse:

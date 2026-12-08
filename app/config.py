@@ -54,6 +54,27 @@ class SmtpConfig:
 
 
 @dataclass
+class BackupConfig:
+    """Backups of all data as one ZIP in backup_dir (Settings › Backup)."""
+    enabled: bool = False          # one every day at `hour`
+    hour: int = 2
+    keep: int = 7                  # automatic backups kept here (and per Helm on a Lighthouse)
+    include_docs: bool = True      # the Files folder can be large
+    to_lighthouse: bool = False    # Helm: send each automatic backup to the Lighthouse(s)
+    # OPC2Influx: its configuration (GET /config/backup) goes into the backup and is
+    # restored with it (POST /config/restore). Empty url: on the same host, port 8000
+    opc2influx: bool = False
+    opc2influx_url: str = ""
+
+
+@dataclass
+class DocsSyncConfig:
+    """Helm: Files in the Helm's own folder on the Lighthouse (docs/Helms/<name>/)."""
+    send: bool = False             # Helm -> Lighthouse
+    receive: bool = False          # Lighthouse -> Helm (files copied into the folder there)
+
+
+@dataclass
 class NotificationsConfig:
     base_url: str = "http://localhost:8081"
     trigger_hour: int = 7          # hour of day (0-23) to send emails
@@ -62,6 +83,16 @@ class NotificationsConfig:
     digest_weekly: bool = False
     digest_monthly: bool = False
     digest_yearly: bool = False
+
+
+@dataclass
+class PartyConfig:
+    """A party of the data processing agreement (Settings › Parties)."""
+    company: str = ""
+    address: str = ""          # several lines
+    contact: str = ""          # person, e.g. "Jane Doe, plant manager"
+    email: str = ""
+    phone: str = ""
 
 
 @dataclass
@@ -88,6 +119,8 @@ class Config:
     admin_password: str = ""
     # Largest accepted upload (document, attachment, synced issue) in MB
     max_upload_mb: int = 200
+    # Largest backup accepted (restore upload, backup sent by a Helm) in MB
+    max_backup_mb: int = 10000
     # Changing requests are only accepted from Helm's own pages (CSRF guard).
     # trusted_origins: further addresses under which Helm is reached, e.g. behind a
     # proxy that rewrites the Host header: ["https://helm.example.com"]
@@ -106,6 +139,19 @@ class Config:
     notifications: NotificationsConfig = field(default_factory=NotificationsConfig)
     # group names per dashboard area (Settings › Device areas); missing areas use the defaults
     tile_areas: dict[str, list[str]] = field(default_factory=dict)
+    # Parties of the data processing agreement: the provider of Helm/Lighthouse and the
+    # remote service (processor), the operator of the plant (controller)
+    provider: PartyConfig = field(default_factory=PartyConfig)
+    operator: PartyConfig = field(default_factory=PartyConfig)
+    # Helm: take parties, email settings and contract texts from the (first) Lighthouse
+    settings_from_lighthouse: bool = False
+    # what the Lighthouse set last time ("provider", "operator", "smtp", "contract_texts"):
+    # shown read-only in the settings
+    managed_by_lighthouse: list[str] = field(default_factory=list)
+    backup: BackupConfig = field(default_factory=BackupConfig)
+    docs_sync: DocsSyncConfig = field(default_factory=DocsSyncConfig)
+    # where backups are kept; default: "backups" next to the database
+    backup_dir: Path = Path("")
 
 
 _config: Config | None = None
@@ -136,7 +182,7 @@ smtp:
     - recipient@example.com
 
 notifications:
-  base_url: http://localhost:8081   # used in email links
+  base_url: http://localhost:8081   # address of this Helm in email links, e.g. http://192.168.1.20:8081
   trigger_hour: 7                   # hour of day to send emails (0-23)
   due_tomorrow: true                # alert for issues due the next day
   digest_daily: false
@@ -164,7 +210,8 @@ def _resolve_data_path(p: Path, base: Path, legacy: Path | None = None) -> Path:
     return new
 
 
-_PATH_FIELDS = ("issues_dir", "docs_dir", "db_path", "dashboard_file", "report_templates_file", "plantdoc_dir")
+_PATH_FIELDS = ("issues_dir", "docs_dir", "db_path", "dashboard_file", "report_templates_file", "plantdoc_dir",
+                "backup_dir")
 
 
 def load_config(path: str | None = None, keep_paths: bool = False) -> "Config":
@@ -253,6 +300,9 @@ def load_config(path: str | None = None, keep_paths: bool = False) -> "Config":
     _config.plantdoc_dir = (_resolve_data_path(_config.plantdoc_dir, base) if "plantdoc_dir" in data
                             else _config.dashboard_file.parent / "plantdoc")
 
+    _config.backup_dir = (_resolve_data_path(_config.backup_dir, base) if data.get("backup_dir")
+                          else _config.db_path.parent / "backups")
+
     # Auto-generate site_id if missing and persist it back to config.yaml
     if not _config.site_id:
         import uuid as _uuid
@@ -266,6 +316,28 @@ def load_config(path: str | None = None, keep_paths: bool = False) -> "Config":
         Path(d).mkdir(parents=True, exist_ok=True)
 
     return _config
+
+
+def config_path() -> Path:
+    return Path(os.environ.get("APP_CONFIG", "config.yaml"))
+
+
+def current_yaml() -> dict:
+    """config.yaml as written (without the environment overrides)."""
+    path = config_path()
+    if path.exists():
+        return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return {}
+
+
+def save_yaml(data: dict) -> None:
+    """Write config.yaml in one go and reload the settings; data paths only change
+    with a restart (the database is open)."""
+    path = config_path()
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(yaml.dump(data, allow_unicode=True, sort_keys=False, default_flow_style=False), encoding="utf-8")
+    os.replace(tmp, path)
+    load_config(keep_paths=True)
 
 
 def get_config() -> "Config":

@@ -13,7 +13,7 @@ services:
       - helm-data:/data
     environment:
       HELM_MODE: helm
-      HELM_SITE_NAME: Busto
+      HELM_SITE_NAME: Helm
       SMTP_ENABLED: "true"
       SMTP_HOST: mail.gmx.net
       SMTP_PORT: "587"
@@ -23,7 +23,7 @@ services:
       SMTP_FROM: user@gmx.de
       SMTP_TO: "user@gmx.de, empfaenger2@example.com"
       LIGHTHOUSE_NAME: Lighthouse
-      LIGHTHOUSE_URL: http://lighthouse:8080
+      LIGHTHOUSE_URL: https://lighthouse.example.com
       LIGHTHOUSE_TOKEN: <token-from-lighthouse-settings>
 
 volumes:

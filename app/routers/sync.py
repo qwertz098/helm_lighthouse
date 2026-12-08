@@ -85,12 +85,33 @@ async def _check_auth(request: Request, db, provided_site_id: str = "") -> dict:
     if not instance["site_id"]:
         raise HTTPException(403, "Instance has no site_id yet")
 
+    # the Helm's release, for the overview (older Helms do not send it)
+    release = request.headers.get("X-Helm-Release", "")[:64]
     await db.execute(
-        "UPDATE sync_instances SET last_seen = ? WHERE site_name = ?",
-        (now_iso(), instance["site_name"]),
+        "UPDATE sync_instances SET last_seen = ?, release = COALESCE(NULLIF(?, ''), release) WHERE site_name = ?",
+        (now_iso(), release, instance["site_name"]),
     )
     await db.commit()
     return instance
+
+
+@router.get("/version")
+async def version(request: Request):
+    """Our release, and what we can do: a Helm asks before it sends things an older
+    Lighthouse would not understand (archived history)."""
+    from ..compat import FEATURES, RELEASE
+    await _check_auth(request, await get_db())
+    return {"release": RELEASE, "features": FEATURES}
+
+
+@router.get("/provision")
+async def provision(request: Request, site: str = ""):
+    """Settings for the asking Helm: parties, email settings (if set here for it),
+    contract texts. Only for read-write instances: the token is the Helm's own."""
+    from ..services import provision as prov
+    db = await get_db()
+    instance = await _check_auth(request, db, provided_site_id=site)
+    return prov.payload(get_config(), instance.get("provision"))
 
 
 # ── Issue sync ────────────────────────────────────────────────────────────────
@@ -100,8 +121,11 @@ async def receive_issue(
     request: Request,
     zip_file: UploadFile = File(...),
     site_id: str = Form(...),
+    archived: str = Form(""),
 ):
-    """Helm pushes a ZIP; Lighthouse stores it tagged with origin_site (= site_id)."""
+    """Helm pushes a ZIP; Lighthouse stores it tagged with origin_site (= site_id).
+    archived=1: an issue from the Helm's archive (its history, sent once when it
+    first connects) - filed in our archive, not in the list."""
     db = await get_db()
     await _check_auth(request, db, provided_site_id=site_id)
 
@@ -125,11 +149,19 @@ async def receive_issue(
         (site_id, origin_id, origin_id),
     ) as cur:
         existing = await cur.fetchone()
-    local_id = existing["id"] if existing else str(uuid.uuid4())
+    if archived and not existing:
+        # Its own id derived from the origin: sending the history again (new token)
+        # finds the same file instead of adding a second copy to the archive.
+        local_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"helm-archive:{site_id}:{origin_id}"))
+    else:
+        local_id = existing["id"] if existing else str(uuid.uuid4())
 
     meta["origin_site"] = site_id
     meta["origin_id"] = origin_id
     meta["id"] = local_id
+
+    if archived:
+        return await _store_archived(db, cfg, meta, body, files, existing)
 
     zip_path = Path(cfg.issues_dir) / f"issue-{local_id}.zip"
     try:
@@ -148,6 +180,33 @@ async def receive_issue(
         spawn(push_issue(cfg, zip_path))
 
     return {"status": "ok", "local_id": local_id}
+
+
+async def _store_archived(db, cfg, meta: dict, body: str, files: dict, existing) -> dict:
+    """An archived issue of the Helm: it goes to our archive. One that is still in
+    our list is archived here as well, as a delete notice from the Helm would."""
+    issues_dir = Path(cfg.issues_dir)
+    if existing:
+        zip_path = issues_dir / f"issue-{meta['id']}.zip"
+        try:
+            store.store_incoming(zip_path, meta, body, files)
+        except store.IssueConflict:
+            pass                # ours is newer or signed: that copy goes to the archive
+        store.archive_issue(zip_path)
+        await db.execute("DELETE FROM issues WHERE id = ?", (meta["id"],))
+        await db.commit()
+    else:
+        zip_path = store.archive_dir(issues_dir) / f"issue-{meta['id']}.zip"
+        zip_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            store.store_incoming(zip_path, meta, body, files)
+        except store.IssueConflict as why:
+            raise HTTPException(409, f"Not stored: the issue is {why}")
+    if cfg.lighthouses:       # chain: upstream Lighthouses file it in their archive too
+        from ..services.lighthouse_client import push_issue
+        archived_path = store.archive_dir(issues_dir) / f"issue-{meta['id']}.zip"
+        spawn(push_issue(cfg, archived_path, archived=True))
+    return {"status": "archived", "local_id": meta["id"]}
 
 
 @router.delete("/issues/{origin_id}")
@@ -235,4 +294,100 @@ async def receive_dashboard(
     path = dashboard_backup_path(instance["site_id"])
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(path, content)
+    return {"status": "ok"}
+
+
+@router.post("/backup")
+async def receive_backup(request: Request, site: str = "", name: str = ""):
+    """A Helm sends a backup: kept under backup_dir/helms/<site id>/, the newest
+    `backup.keep` per Helm. Streamed to disk."""
+    from ..services import backup
+    db = await get_db()
+    instance = await _check_auth(request, db, provided_site_id=site)
+    site_id = instance["site_id"] or site
+    if not is_safe_id(site_id) or not backup.is_safe_name(name):
+        raise HTTPException(400, "Invalid site or name")
+    cfg = get_config()
+    folder = backup.helm_backup_dir(cfg, site_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f".{name}.part"
+    try:
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        m = backup.manifest(tmp)
+        if m.get("mode") == "lighthouse":
+            raise ValueError("a Lighthouse backup")
+        tmp.replace(folder / name)
+    except ValueError as e:
+        raise HTTPException(400, f"Not stored: {e}")
+    finally:
+        tmp.unlink(missing_ok=True)
+    backup.prune(folder, cfg.backup.keep, reasons=backup.REASONS)
+    return {"status": "ok", "name": name}
+
+
+# ── Files of a Helm: docs/Helms/<Helm>/ (services/docs_sync.py) ──────────────
+
+async def _helm_docs(request: Request, site: str) -> tuple[dict, Path]:
+    from ..services import docs_sync
+    instance = await _check_auth(request, await get_db(), provided_site_id=site)
+    folder = Path(get_config().docs_dir) / docs_sync.HELMS_FOLDER / docs_sync.helm_folder_name(
+        instance["site_name"], instance["site_id"] or site)
+    return instance, folder
+
+
+def _rel(path: str) -> str:
+    from ..services import docs_sync
+    try:
+        return docs_sync.safe_rel(path)
+    except ValueError:
+        raise HTTPException(400, "Invalid path")
+
+
+@router.get("/docs")
+async def helm_docs_list(request: Request, site: str = ""):
+    from ..services import docs_sync
+    import asyncio as _asyncio
+    instance, folder = await _helm_docs(request, site)
+    files = await _asyncio.to_thread(docs_sync.manifest, folder)
+    return {"read_only": bool(instance.get("read_only")), "files": files}
+
+
+@router.get("/docs/file")
+async def helm_docs_get(request: Request, site: str = "", path: str = ""):
+    instance, folder = await _helm_docs(request, site)
+    if instance.get("read_only"):
+        raise HTTPException(403, "Read-only Helm")
+    p = folder / _rel(path)
+    if not p.is_file():
+        raise HTTPException(404)
+    return FileResponse(p)
+
+
+@router.put("/docs/file")
+async def helm_docs_put(request: Request, site: str = "", path: str = "", mtime: str = ""):
+    from ..services import docs_sync
+    _, folder = await _helm_docs(request, site)
+    rel = _rel(path)
+    tmp = docs_sync.part_file(folder, rel)
+    try:
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        try:
+            when = float(mtime) if mtime else None
+        except ValueError:
+            when = None
+        docs_sync.finish_file(folder, rel, when)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {"status": "ok"}
+
+
+@router.delete("/docs/file")
+async def helm_docs_delete(request: Request, site: str = "", path: str = ""):
+    from ..services import docs_sync
+    _, folder = await _helm_docs(request, site)
+    docs_sync.trash(folder, _rel(path), docs_sync.trash_root(get_config()))
     return {"status": "ok"}

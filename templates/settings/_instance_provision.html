@@ -1,0 +1,31 @@
+{# Lighthouse: what one Helm gets when it takes its settings from here #}
+<form hx-post="/settings/lighthouse/instances/{{ site_name | urlencode }}/provision"
+      hx-target="find .prov-status" hx-swap="innerHTML" class="form-grid card-body"
+      style="border:1px solid var(--border);border-radius:8px;margin:8px 0">
+  <div style="grid-column:span 2;display:flex;justify-content:space-between;align-items:center">
+    <strong>Settings for {{ site_name }}</strong><span class="prov-status"></span>
+  </div>
+  <div style="grid-column:span 2" class="section-title">Operator <span style="color:var(--muted);font-weight:400;font-size:13px">(controller)</span></div>
+  {% with prefix = 'operator', p = operator, ro = false %}{% include "settings/_party_fields.html" %}{% endwith %}
+  <div style="grid-column:span 2">
+    <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+      <input type="checkbox" name="send_smtp" {% if smtp %}checked{% endif %}> Also hand over the email settings
+    </label>
+  </div>
+  {% set s = smtp or {'enabled': false, 'host': '', 'port': 587, 'tls': true, 'username': '', 'password': '', 'from_address': '', 'to_addresses': []} %}
+  <div style="grid-column:span 2"><label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+    <input type="checkbox" name="smtp_enabled" {% if s.enabled %}checked{% endif %}> Enable emailing</label></div>
+  <div class="form-group"><label class="form-label">SMTP host</label><input class="form-control" name="smtp_host" value="{{ s.host }}"></div>
+  <div class="form-group"><label class="form-label">Port</label><input class="form-control" type="number" name="smtp_port" value="{{ s.port }}"></div>
+  <div class="form-group"><label class="form-label">Username</label><input class="form-control" name="smtp_username" value="{{ s.username }}"></div>
+  <div class="form-group"><label class="form-label">Password</label><input class="form-control" type="password" name="smtp_password" value="{{ s.password }}" autocomplete="new-password"></div>
+  <div class="form-group"><label class="form-label">From address</label><input class="form-control" name="smtp_from_address" value="{{ s.from_address }}"></div>
+  <div class="form-group" style="display:flex;align-items:end"><label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+    <input type="checkbox" name="smtp_tls" {% if s.tls %}checked{% endif %}> STARTTLS</label></div>
+  <div class="form-group" style="grid-column:span 2"><label class="form-label">Recipients (one per line)</label>
+    <textarea class="form-control" name="smtp_to_addresses" rows="2">{{ s.to_addresses | join('\n') }}</textarea></div>
+  <div style="grid-column:span 2;display:flex;gap:8px">
+    <button type="submit" class="btn btn-primary btn-sm">Save</button>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="this.closest('form').remove()">Close</button>
+  </div>
+</form>

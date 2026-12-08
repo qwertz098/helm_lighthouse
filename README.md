@@ -10,6 +10,7 @@ Intranet-Dashboard für Industrie- und OT-Umgebungen. Kombiniert einen Issue-Tra
 | **Issues** | WYSIWYG-Editor (Tiptap), Statusverwaltung, Prioritäten, Tags, Fälligkeitsdatum, Anhänge, Archiv |
 | **Dokumente** | Datei-Browser, Upload, ZIP-Extraktion, Vorschau (PDF, Bilder, Markdown) |
 | **PlanQ** | Optional: die Anlagendoku aus PlanQ (HTML oder ZIP mit Artikelunterlagen) als eigener Menüpunkt, eingebettet |
+| **Verträge** | Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO) ein- oder zweisprachig (DE/EN/IT ab Werk), Dienste und Unterauftragsverarbeiter je Vertrag wählbar, Unterschrift des Betreibers im Helm, Gegenzeichnung auf der Lighthouse (ohne Lighthouse im Helm), Hash und Siegel, zweispaltiges PDF, neue Versionen bei geändertem Umfang |
 | **E-Mail** | Fälligkeitsalarme, tägliche/wöchentliche/monatliche/jährliche Digest-Mails |
 | **Settings** | Grafische Konfiguration, SMTP-Test, manueller Index-Sync, Issue-De-Archivierung |
 
@@ -79,7 +80,7 @@ smtp:
     - empfaenger@example.com
 
 notifications:
-  base_url:     http://localhost:8081
+  base_url:     http://192.168.1.20:8081   # Adresse des Helms im Anlagennetz, für Links in E-Mails
   trigger_hour: 7           # Uhrzeit für Alarme und Digests
   due_tomorrow: true
   digest_daily: false
@@ -94,6 +95,58 @@ Pfad zur Config-Datei über Umgebungsvariable `APP_CONFIG` änderbar (Standard: 
 Hintergrund) Weiterleitungen auf einen anderen Host. Standard: aus – Weiterleitungen
 werden nur auf demselben Host verfolgt (z. B. http → https oder `/` → `/index.html`),
 damit ein Gerät Helm nicht an beliebige Adressen im Anlagennetz schicken kann.
+
+## Verträge zur Auftragsverarbeitung
+
+Menü **Contracts**. Ein Vertrag ist ein Issue vom Typ `contract` und wird wie alle Issues
+synchronisiert.
+
+- **Parteien**: Anbieter (Auftragsverarbeiter) und Betreiber (Verantwortlicher) unter
+  Settings › Parties. Ein Helm kann sie, die E-Mail-Einstellungen und die Vertragstexte von
+  der Lighthouse übernehmen (Settings › Lighthouse › Helm › Settings).
+- **Texte**: ab Werk in `app/contract/avv_<sprache>.yaml` (DE, EN, IT; gleiche Block-IDs).
+  Eigene Änderungen und Blöcke stehen in `contract_texts.yaml` neben `dashboard.yaml` und
+  bleiben bei Updates erhalten; neue Blöcke ab Werk kommen dazu, ein überarbeiteter Werkstext
+  wird markiert. Weitere Sprachen: eine Datei `avv_<code>.yaml` mit denselben IDs, der
+  Button **AI hint** kopiert eine Anleitung samt Texten für ein LLM.
+- **Zweisprachig (optional)**: führende Sprache links und maßgeblich, gleiche Abschnitte und
+  Absätze beginnen nebeneinander auf gleicher Höhe.
+- **Unterschrift**: Der Betreiber unterschreibt im Helm; der Inhalt wird gehasht (sha256) und
+  mit der Unterschrift versiegelt. Der Anbieter zeichnet auf der Lighthouse gegen – ein Helm
+  ohne Lighthouse zeigt die Gegenzeichnung selbst. Ein Helm übernimmt von der Lighthouse nur
+  die Gegenzeichnung desselben Inhalts.
+- **Umfang ändern**: „New version“ legt einen Entwurf mit Version+1 an, der auf den alten verweist.
+
+Die Vertragstexte sind eine Vorlage und vor der Verwendung rechtlich zu prüfen.
+
+## Backup und Wiederherstellung
+
+Settings › **Backup & restore**. Ein Backup ist ein ZIP mit Einstellungen, Datenbank (auf
+der Lighthouse auch die Tokens der Helms), allen Issues/Reports/Verträgen inkl. Archiv, der
+PlanQ-Doku und optional Files. Abgelegt in `backup_dir` (Standard: `backups` neben der
+Datenbank).
+
+- **Täglich** zur eingestellten Stunde; die letzten *keep* automatischen bleiben.
+- **Download**: „Back up and download“ oder jede Zeile der Liste.
+- **An die Lighthouse** (Helm): automatisch oder per Knopf; die Lighthouse behält je Helm
+  die letzten *keep* und bietet sie zum Download an.
+- **Wiederherstellen** aus der Liste oder nach Upload einer Datei (z. B. von der
+  Lighthouse auf einen neuen Helm). Vorher wird der aktuelle Stand gesichert
+  („before restore“). Die Datenpfade der Installation bleiben, Helm-Backups lassen sich nur
+  auf einem Helm einspielen. Grenze für Uploads: `max_backup_mb` (Standard 10000).
+- **OPC2Influx** (optional): Die Konfiguration von OPC2Influx (`GET /config/backup`) kommt
+  mit ins Backup und wird beim Wiederherstellen zurückgegeben (`POST /config/restore`).
+  Standard ist derselbe Host, Port 8000; in Docker braucht der Helm dafür
+  `extra_hosts: ["host.docker.internal:host-gateway"]` (in `docker-compose.yml` enthalten).
+  Die Messdaten in der InfluxDB sind nicht Teil des Backups.
+
+## Dateien je Helm auf der Lighthouse
+
+Settings › Lighthouse › Files: **Send** legt die Files des Helms im Ordner
+`Helms/<Name>` der Lighthouse ab, **Receive** übernimmt, was dort hineinkopiert wird.
+Abgeglichen wird in jeder Sync-Runde, mit Änderungen und Löschungen; ist nur eine Richtung
+an, bleibt die andere Seite eine Kopie. Von der Synchronisation gelöschte Dateien landen in
+`docs-deleted/<Datum>` neben den Daten. Ein Helm mit Nur-Lese-Token empfängt nichts.
 
 ## Datenformat Issues
 
@@ -201,6 +254,11 @@ Docker-Images auf `ghcr.io/qwertz098/helm_lighthouse`:
 | `sha-<commit>` | ein einzelner Commit |
 
 Für den Betrieb eine Version festlegen (`…:0.1.0`) statt `latest`.
+
+Helm und Lighthouse dürfen verschiedene Versionen haben. Neben der Version steht unter
+**Settings**, mit welchen Versionen der Gegenseite der Sync funktioniert (*≥ mindestens*)
+und ab welcher alles Neue läuft (*empfohlen*); die Lighthouse zeigt unter **Overview** die
+Version jedes Helms und ob ein Update empfohlen ist. Festgelegt in `app/compat.py`.
 
 Neue Version veröffentlichen:
 

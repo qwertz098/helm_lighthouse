@@ -25,9 +25,9 @@ set "HELM_ADMIN_PASSWORD="
 :: set "SMTP_TO=empfaenger@example.com"
 
 :: Optional: Lighthouse-Verbindung (einzeln oder JSON-Array)
-:: set "LIGHTHOUSE_URL=http://192.168.1.10:8082"
+:: set "LIGHTHOUSE_URL=https://lighthouse.example.com"
 :: set "LIGHTHOUSE_TOKEN=..."
-:: set "LIGHTHOUSES=[{"name":"LH1","url":"http://...","token":"..."}]"
+:: set "LIGHTHOUSES=[{"name":"LH1","url":"https://lighthouse.example.com","token":"..."}]"
 :: ──────────────────────────────────────────────────────────────────────────────
 
 :: Aktuelle Version aus Git holen. Danach startet das Skript sich einmal neu, weil

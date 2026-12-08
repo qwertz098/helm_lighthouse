@@ -20,6 +20,19 @@ _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 SYNC_PREFIX = "/api/sync"        # other instances: Bearer token per instance, no browser
 
 
+BACKUP_PATHS = ("/api/sync/backup", "/settings/backup/upload")
+
+
+def limit_for(path: str) -> int:
+    """Backups may be larger than other uploads (max_backup_mb); they go to disk."""
+    if path in BACKUP_PATHS:
+        try:
+            return max(1, get_config().max_backup_mb) * MB
+        except Exception:
+            return 10_000 * MB
+    return upload_limit()
+
+
 def upload_limit() -> int:
     """Largest accepted upload (file, attachment, sync ZIP) in bytes."""
     try:
@@ -94,7 +107,7 @@ def _own_page(cfg, headers: Headers) -> bool:
 
 async def _refuse(cfg, method: str, path: str, headers: Headers) -> Response | None:
     """The answer for a request that must not go on, or None."""
-    limit = upload_limit()
+    limit = limit_for(path)
     length = headers.get("content-length", "")
     if length.isdigit() and int(length) > limit + MB:      # + form overhead
         return PlainTextResponse(f"Request is larger than {limit // MB} MB", status_code=413)
@@ -149,7 +162,7 @@ class RequestGuard:
             await self.app(scope, receive, send)
             return
 
-        limit = upload_limit() + MB
+        limit = limit_for(scope.get("path", "")) + MB
         seen = 0
         too_large = False
 
@@ -171,7 +184,7 @@ class RequestGuard:
             if too_large:
                 if not started:
                     started = True
-                    await PlainTextResponse(f"Request is larger than {upload_limit() // MB} MB",
+                    await PlainTextResponse(f"Request is larger than {(limit - MB) // MB} MB",
                                             status_code=413)(scope, receive, send)
                 return
             started = True

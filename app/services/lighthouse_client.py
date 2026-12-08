@@ -3,13 +3,18 @@
 Pushes that fail (Lighthouse unreachable, wrong token) are remembered in a small
 state file and repeated by the background loop until they arrive, so an issue
 saved while offline still reaches the Lighthouse.
+
+A Lighthouse seen for the first time (or with a new token) gets the whole history:
+every issue and report, the archived ones included, queued the same way.
 """
 import asyncio
+import hashlib
 import json
 import logging
 from pathlib import Path
 
 from .fsutil import atomic_write_text
+from .issue_store import archive_dir
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +62,7 @@ def _save_state() -> None:
 
 def _mark(kind: str, target_url: str, issue_id: str, pending: bool) -> None:
     """Remember (or forget) that `issue_id` still has to reach `target_url`.
-    kind: "pending_push" | "pending_delete"."""
+    kind: "pending_push" | "pending_delete" | "pending_archived"."""
     state = _load_state()
     ids = state.setdefault(kind, {}).setdefault(target_url, [])
     if pending and issue_id not in ids:
@@ -67,6 +72,32 @@ def _mark(kind: str, target_url: str, issue_id: str, pending: bool) -> None:
     else:
         return
     _save_state()
+
+
+def _headers(target) -> dict:
+    """Token, and our release: the Lighthouse shows it (and whether an update is
+    recommended) on its overview."""
+    from ..compat import RELEASE
+    return {"Authorization": f"Bearer {target.token}", "X-Helm-Release": RELEASE}
+
+
+_features: dict[str, list] = {}       # Lighthouse URL -> what it can do (once known)
+
+
+async def _supports(target, feature: str) -> bool:
+    """Does the Lighthouse know `feature` (GET /api/sync/version)? An older one
+    has no such endpoint: asked again next round, so it is used once it is updated."""
+    if feature in _features.get(target.url, []):
+        return True
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(target.url.rstrip("/") + "/api/sync/version", headers=_headers(target))
+        if resp.status_code == 200:
+            _features[target.url] = list(resp.json().get("features") or [])
+    except Exception as e:
+        log.debug("Lighthouse '%s' version check failed: %s", target.name or target.url, e)
+    return feature in _features.get(target.url, [])
 
 
 def _targets(cfg) -> list:
@@ -91,7 +122,7 @@ def _outcome(status: int) -> str:
     return "drop"
 
 
-async def _push_issue_to(target, site_id: str, zip_path: Path) -> str:
+async def _push_issue_to(target, site_id: str, zip_path: Path, archived: bool = False) -> str:
     name = target.name or target.url
     try:
         import httpx
@@ -101,9 +132,9 @@ async def _push_issue_to(target, site_id: str, zip_path: Path) -> str:
         async with httpx.AsyncClient(timeout=30) as client:
             resp = await client.post(
                 url,
-                headers={"Authorization": f"Bearer {target.token}"},
+                headers=_headers(target),
                 files={"zip_file": (Path(zip_path).name, data, "application/zip")},
-                data={"site_id": site_id},
+                data={"site_id": site_id, **({"archived": "1"} if archived else {})},
             )
         outcome = _outcome(resp.status_code)
         if outcome != "ok":
@@ -115,9 +146,11 @@ async def _push_issue_to(target, site_id: str, zip_path: Path) -> str:
     return "retry"
 
 
-async def push_issue(cfg, zip_path: Path) -> None:
-    """POST a ZIP to all configured Lighthouse instances; failures are retried later."""
+async def push_issue(cfg, zip_path: Path, archived: bool = False) -> None:
+    """POST a ZIP to all configured Lighthouse instances; failures are retried later.
+    archived: the ZIP is in the archive, and the Lighthouse files it there too."""
     issue_id = _issue_id(zip_path)
+    kind = "pending_archived" if archived else "pending_push"
     # One push per issue at a time, each sending the file as it is when its turn
     # comes: two changes in quick succession (picture, then save) would otherwise
     # travel side by side and the older state could arrive last.
@@ -127,11 +160,45 @@ async def push_issue(cfg, zip_path: Path) -> None:
             for target in _targets(cfg):
                 if not Path(zip_path).exists():
                     return
-                outcome = await _push_issue_to(target, cfg.site_id, zip_path)
-                _mark("pending_push", target.url, issue_id, pending=outcome == "retry")
+                if archived and not await _supports(target, "archived-history"):
+                    _mark(kind, target.url, issue_id, pending=True)    # sent once it is updated
+                    continue
+                outcome = await _push_issue_to(target, cfg.site_id, zip_path, archived)
+                _mark(kind, target.url, issue_id, pending=outcome == "retry")
     finally:
         if not lock.locked() and not getattr(lock, "_waiters", None):
             _push_locks.pop(issue_id, None)
+
+
+async def push_backup(cfg, path: Path) -> dict[str, str]:
+    """Send a backup ZIP to every Lighthouse that keeps backups: {name: "ok" | error}.
+    Streamed from the file: a backup can be larger than the memory of the device."""
+    import httpx
+    out = {}
+    for target in _targets(cfg):
+        name = target.name or target.url
+        if not await _supports(target, "backup"):
+            out[name] = "the Lighthouse is too old for backups"
+            continue
+
+        async def chunks():
+            with open(path, "rb") as f:
+                while block := f.read(1 << 20):
+                    yield block
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(30, write=600)) as client:
+                resp = await client.post(
+                    target.url.rstrip("/") + "/api/sync/backup",
+                    params={"site": cfg.site_id, "name": Path(path).name},
+                    headers={**_headers(target), "Content-Type": "application/zip",
+                             "Content-Length": str(Path(path).stat().st_size)},
+                    content=chunks())
+            out[name] = "ok" if resp.status_code == 200 else f"HTTP {resp.status_code} {resp.text[:150]}"
+        except Exception as e:
+            out[name] = f"failed: {e}"
+        if out[name] != "ok":
+            log.warning("Backup %s to Lighthouse '%s': %s", Path(path).name, name, out[name])
+    return out
 
 
 async def _push_delete_to(target, site_id: str, issue_id: str) -> bool:
@@ -142,7 +209,7 @@ async def _push_delete_to(target, site_id: str, issue_id: str) -> bool:
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.delete(
                 url,
-                headers={"Authorization": f"Bearer {target.token}"},
+                headers=_headers(target),
                 params={"site": site_id},
             )
         if resp.status_code == 200:
@@ -177,6 +244,56 @@ async def retry_pending(cfg) -> None:
             if not await _push_delete_to(target, cfg.site_id, issue_id):
                 break
             _mark("pending_delete", target.url, issue_id, pending=False)
+        archived_queue = state.get("pending_archived", {}).get(target.url, [])
+        if archived_queue and not await _supports(target, "archived-history"):
+            continue                       # an older Lighthouse would list them as open: wait for its update
+        for issue_id in list(archived_queue):
+            zip_path = archive_dir(cfg.issues_dir) / f"issue-{issue_id}.zip"
+            if not zip_path.exists():      # restored in the meantime: goes up as a normal issue
+                _mark("pending_archived", target.url, issue_id, pending=False)
+                continue
+            if await _push_issue_to(target, cfg.site_id, zip_path, archived=True) == "retry":
+                break
+            _mark("pending_archived", target.url, issue_id, pending=False)
+
+
+def _token_mark(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()[:16]
+
+
+def _issue_ids(folder: Path) -> list[str]:
+    """Ids of the issue ZIPs in `folder`, oldest first."""
+    try:
+        zips = sorted(Path(folder).glob("issue-*.zip"), key=lambda p: p.stat().st_mtime)
+    except OSError:
+        return []
+    return [_issue_id(p) for p in zips]
+
+
+def seed_new_targets(cfg) -> int:
+    """Queue the whole history for every Lighthouse that has not had it yet: one
+    added in the settings, or one whose token changed (a new registration there).
+    Pushing what the Lighthouse already has does no harm - it keeps the newer copy
+    and answers 409. Returns the number of Lighthouses seeded."""
+    state = _load_state()
+    seeded = state.setdefault("seeded", {})
+    count = 0
+    for target in _targets(cfg):
+        mark = _token_mark(target.token)
+        if seeded.get(target.url) == mark:
+            continue
+        active = _issue_ids(cfg.issues_dir)
+        archived = [i for i in _issue_ids(archive_dir(cfg.issues_dir)) if i not in set(active)]
+        for kind, ids in (("pending_push", active), ("pending_archived", archived)):
+            queue = state.setdefault(kind, {}).setdefault(target.url, [])
+            queue.extend(i for i in ids if i not in queue)
+        seeded[target.url] = mark
+        count += 1
+        log.info("Lighthouse '%s' is new: sending %d issue(s) and %d archived",
+                 target.name or target.url, len(active), len(archived))
+    if count:
+        _save_state()
+    return count
 
 
 async def push_dashboard(cfg) -> None:
@@ -197,7 +314,7 @@ async def push_dashboard(cfg) -> None:
             async with httpx.AsyncClient(timeout=10) as client:
                 resp = await client.post(
                     url,
-                    headers={"Authorization": f"Bearer {target.token}"},
+                    headers=_headers(target),
                     data={"site_id": cfg.site_id, "content": content},
                 )
             if resp.status_code not in (200, 201):
@@ -216,11 +333,11 @@ async def _pull_from(target, cfg, db, issues_dir: Path) -> int:
     # What we have, from the index. Every pull compares the Lighthouse's whole list
     # with it instead of asking for "changes since the last pull": that needed both
     # clocks to agree and lost an issue for good when its download failed once.
-    async with db.execute("SELECT id, modified, signed_at FROM issues") as cur:
+    async with db.execute("SELECT id, modified, signed_at, type FROM issues") as cur:
         local = {r["id"]: r for r in await cur.fetchall()}
 
     base = target.url.rstrip("/")
-    headers = {"Authorization": f"Bearer {target.token}"}
+    headers = _headers(target)
     pulled = 0
     async with httpx.AsyncClient(timeout=30, headers=headers) as client:
         resp = await client.get(base + "/api/sync/issues", params={"site": cfg.site_id})
@@ -237,8 +354,10 @@ async def _pull_from(target, cfg, db, issues_dir: Path) -> int:
             lh_modified = str(item.get("modified", ""))
 
             have = local.get(issue_id)
-            if have is not None and (have["signed_at"] or (have["modified"] or "") >= lh_modified):
-                continue   # ours is signed (locked) or at least as new
+            if have is not None and ((have["modified"] or "") >= lh_modified or (
+                    have["signed_at"] and have["type"] != "contract")):
+                continue   # ours is at least as new, or signed (locked); a signed contract
+                           # still takes the countersignature (checked in store_incoming)
             # archived here; the Lighthouse just has not heard of it yet
             if (archive_dir(issues_dir) / f"issue-{issue_id}.zip").exists():
                 continue
@@ -287,6 +406,19 @@ async def pull_changes(cfg, db, issues_dir: Path) -> None:
             log.warning("Lighthouse '%s' pull failed: %s", target.name or target.url, e)
 
 
+async def sync_docs(cfg) -> None:
+    """Files in the Helm's folder on each Lighthouse (both directions, as set)."""
+    if not (cfg.docs_sync.send or cfg.docs_sync.receive):
+        return
+    from . import docs_sync
+    for target in _targets(cfg):
+        try:
+            if await _supports(target, "docs-sync"):
+                await docs_sync.sync(cfg, target, _headers(target))
+        except Exception as e:
+            log.warning("Lighthouse '%s' files sync failed: %s", target.name or target.url, e)
+
+
 async def sync_loop(get_cfg_fn, get_db_fn) -> None:
     """Background sync: right after start and then every `sync_interval_minutes`,
     repeat failed pushes and (Helm mode) pull what changed on the Lighthouses."""
@@ -295,9 +427,13 @@ async def sync_loop(get_cfg_fn, get_db_fn) -> None:
         try:
             cfg = get_cfg_fn()
             if cfg.lighthouses:
+                seed_new_targets(cfg)
                 await retry_pending(cfg)
                 if cfg.mode == "helm":
+                    from . import provision
+                    await provision.pull(cfg)
                     await pull_changes(cfg, await get_db_fn(), cfg.issues_dir)
+                    await sync_docs(cfg)
                     if first:
                         await push_dashboard(cfg)
             first = False

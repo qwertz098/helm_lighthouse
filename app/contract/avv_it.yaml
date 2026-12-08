@@ -1,0 +1,223 @@
+language_name: Italiano
+language_names: {de: tedesco, en: inglese, it: italiano}   # per {prevailing}
+# Accordo sul trattamento dei dati – testi di fabbrica, italiano.
+# Stessi blocchi (stesso id) di avv_de.yaml e avv_en.yaml; vedi avv_de.yaml per come
+# le modifiche proprie restano separate da questi testi.
+#
+# Segnaposto: {provider.company}, {provider.address}, {provider.contact},
+# {operator.company}, {operator.address}, {operator.contact}, {site}, {services},
+# {prevailing}.
+#
+# Nota: modello. Prima dell'uso farlo verificare da un consulente legale o per la protezione dei dati.
+
+signature_labels: {operator: "Gestore (titolare del trattamento)", provider: "Fornitore (responsabile del trattamento)"}
+title: Accordo sul trattamento dei dati ai sensi dell'art. 28 GDPR
+
+blocks:
+  - id: intro
+    rev: 1
+    title: Premessa
+    text: |
+      Per l'impianto "{site}" il gestore utilizza il software Helm, eventualmente insieme a
+      OPC2Influx e a un'istanza Lighthouse di livello superiore del fornitore. Esso serve
+      - a supportare la messa in servizio dell'impianto,
+      - a fornire un aiuto rapido e mirato in caso di successivi guasti e incidenti,
+      - a monitorare il corretto funzionamento e a riconoscere tempestivamente le anomalie,
+      - a notificare eventi, attività in scadenza e manutenzioni,
+      - a documentare in modo tracciabile guasti, interventi e rapporti (report).
+
+      In tale contesto il fornitore può avere accesso a dati personali di cui il gestore è
+      titolare. Il presente accordo disciplina il modo in cui il fornitore tratta tali dati per
+      conto del gestore.
+
+  - id: parties
+    rev: 1
+    title: § 1 Parti
+    text: |
+      Titolare del trattamento (committente, di seguito "gestore"):
+      {operator.company}, {operator.address}, rappresentato da {operator.contact}
+
+      Responsabile del trattamento (incaricato, di seguito "fornitore"):
+      {provider.company}, {provider.address}, rappresentato da {provider.contact}
+
+  - id: subject
+    rev: 1
+    title: § 2 Oggetto e durata
+    text: |
+      (1) Oggetto sono l'esercizio, la manutenzione e l'assistenza da remoto di Helm (gestione
+      delle segnalazioni, archivio documenti, dashboard dei dispositivi, rapporti) e dei servizi
+      scelti al § 6 per l'impianto "{site}", nonché il supporto al gestore durante la messa in
+      servizio, i guasti e gli incidenti.
+
+      (2) L'accordo vale finché il fornitore presta servizi per il gestore nei quali ha accesso a
+      dati personali del gestore. Esso non termina prima della cancellazione o della restituzione
+      dei dati ai sensi del § 9.
+
+  - id: data
+    rev: 1
+    title: § 3 Natura e finalità del trattamento, dati e interessati
+    text: |
+      (1) Finalità: come descritto nella premessa – supporto alla messa in servizio e in caso di
+      incidenti, monitoraggio del funzionamento, notifica di eventi e documentazione.
+
+      (2) Tipi di dati:
+      - dati di contatto (nome, funzione, indirizzo e-mail, numero di telefono) delle persone di
+        riferimento,
+      - contenuti di segnalazioni, rapporti e documenti, inclusi nomi e firme,
+      - dati di accesso e registri (nomi utente, orari di accesso e di modifica),
+      - dati di esercizio e di processo dell'impianto; di norma non sono dati personali, ma possono
+        consentire deduzioni su turni o persone che agiscono,
+      - se collegati: immagini e flussi delle telecamere dell'impianto.
+
+      (3) Interessati: dipendenti del gestore, dipendenti del fornitore e di terzi incaricati
+      (tecnici dell'assistenza), altre persone nel raggio delle telecamere collegate.
+
+  - id: duties
+    rev: 1
+    title: § 4 Obblighi del fornitore
+    text: |
+      (1) Il fornitore tratta i dati soltanto su istruzione documentata del gestore, salvo che sia
+      obbligato per legge a un trattamento diverso.
+
+      (2) Vincola alla riservatezza tutte le persone che hanno accesso ai dati.
+
+      (3) Assiste il gestore nel garantire i diritti degli interessati (artt. 12–23 GDPR) e negli
+      obblighi di cui agli artt. 32–36 GDPR.
+
+      (4) Informa senza indugio il gestore qualora ritenga che un'istruzione sia illecita.
+
+  - id: tom
+    rev: 1
+    title: § 5 Misure tecniche e organizzative
+    text: |
+      (1) Il fornitore adotta misure adeguate ai sensi dell'art. 32 GDPR, in particolare:
+      - accesso solo tramite connessioni cifrate (HTTPS, VPN) e con account personali,
+      - separazione dei dati per impianto; ogni impianto dispone di una propria chiave di accesso
+        revocabile,
+      - le applicazioni girano senza diritti di amministratore in container isolati,
+      - rapporti e accordi firmati sono protetti da un valore di controllo (hash), così che
+        modifiche successive siano riconoscibili,
+      - backup regolari e possibilità di ripristino,
+      - installazione degli aggiornamenti di sicurezza.
+
+      (2) Le misure possono essere adeguate al progresso tecnico, purché il livello di protezione
+      non venga ridotto.
+
+  - id: local_network
+    rev: 1
+    title: § 5a Funzionamento nella rete dell'impianto
+    text: |
+      (1) Helm e OPC2Influx funzionano nella rete locale dell'impianto. Se non è configurato un
+      accesso con credenziali – Helm lo offre come opzione, OPC2Influx non ne ha uno proprio – sono
+      raggiungibili da chiunque abbia accesso a tale rete. Dati e impostazioni possono allora essere
+      consultati e modificati; ciò vale anche per il backup e il ripristino della configurazione di
+      OPC2Influx.
+
+      (2) La protezione della rete dell'impianto (limitazione degli accessi, separazione delle reti,
+      firewall, accesso remoto solo tramite connessioni protette) è responsabilità del gestore, salvo
+      diverso accordo. Il fornitore segnala le vulnerabilità riconoscibili e raccomanda misure
+      adeguate.
+
+      (3) Il valore di controllo (hash) di rapporti e accordi firmati rende riconoscibili le modifiche
+      successive, ma non le impedisce.
+
+  - id: subprocessors
+    rev: 1
+    title: § 6 Servizi e sub-responsabili
+    text: |
+      (1) Il gestore acconsente all'impiego dei seguenti servizi e sub-responsabili del trattamento:
+
+      {services}
+
+      (2) Il fornitore ricorre ad altri o diversi sub-responsabili solo dopo averne informato
+      preventivamente il gestore; il gestore può opporsi per giusta causa. Il fornitore vincola
+      contrattualmente i sub-responsabili almeno al livello di protezione del presente accordo.
+
+      (3) Un trattamento al di fuori dell'UE / SEE avviene solo se sono soddisfatti i requisiti
+      degli artt. 44 e segg. GDPR.
+
+  - id: incidents
+    rev: 1
+    title: § 7 Notifica delle violazioni
+    text: |
+      Il fornitore notifica al gestore le violazioni dei dati personali senza ingiustificato
+      ritardo, possibilmente entro 24 ore dalla conoscenza, con le informazioni di cui all'art. 33,
+      par. 3 GDPR, per quanto note.
+
+  - id: audit
+    rev: 1
+    title: § 8 Diritti di controllo
+    text: |
+      Previo tempestivo preavviso, il gestore può verificare durante il normale orario di lavoro il
+      rispetto del presente accordo. Il fornitore mette a disposizione le informazioni necessarie.
+      Prove idonee (ad es. certificazioni, rapporti di verifica) possono sostituire un controllo in
+      loco.
+
+  - id: deletion
+    rev: 1
+    title: § 9 Cancellazione e restituzione
+    text: |
+      Al termine dei servizi il fornitore, a scelta del gestore, restituisce o cancella tutti i
+      dati, salvo che sussista un obbligo legale di conservazione. I dati di Helm sono conservati in
+      formati aperti (file ZIP con testo e allegati) e possono essere consegnati integralmente.
+
+  - id: final
+    rev: 1
+    title: § 10 Disposizioni finali
+    text: |
+      (1) Modifiche e integrazioni del presente accordo, in particolare dell'ambito di cui al § 6,
+      avvengono mediante una nuova versione firmata da entrambe le parti; essa sostituisce la
+      versione precedente.
+
+      (2) In caso di contraddizioni, il presente accordo prevale sulle disposizioni di un contratto
+      principale per quanto riguarda la protezione dei dati personali.
+
+      (3) Qualora una disposizione fosse invalida, l'accordo resta valido per il resto.
+
+  - id: language
+    rev: 2
+    title: Versioni linguistiche
+    bilingual_only: true
+    text: |
+      Il presente accordo è redatto in due lingue. La lingua principale è {prevailing}: è riportata
+      nella colonna di sinistra ed è quella vincolante. In caso di divergenze tra le versioni
+      prevale la versione in {prevailing}.
+
+  - id: closing
+    rev: 1
+    title: Conclusione
+    text: |
+      Con la loro firma entrambe le parti confermano la presente versione dell'accordo. Le firme
+      sono apposte elettronicamente in Helm; il valore di controllo (hash) alla fine del documento
+      protegge il contenuto firmato. Una versione successiva sostituisce la presente solo quando
+      entrambe le parti l'hanno firmata.
+
+fields:
+  - id: influxdb
+    rev: 1
+    label: InfluxDB esterno (OPC2Influx)
+    provider: ""
+    purpose: Memorizzazione dei dati di misura e di processo dell'impianto per andamenti e analisi
+    location: ""
+    selected: false
+  - id: ixon
+    rev: 1
+    label: IXON (accesso remoto)
+    provider: IXON B.V., Paesi Bassi
+    purpose: Accesso remoto protetto (VPN) all'impianto ed esecuzione del software sull'IXON SecureEdge
+    location: UE
+    selected: true
+  - id: hosting
+    rev: 1
+    label: Hosting del Lighthouse
+    provider: ""
+    purpose: Esercizio dell'istanza Lighthouse che raccoglie segnalazioni, rapporti e backup dell'impianto
+    location: ""
+    selected: true
+  - id: smtp
+    rev: 1
+    label: Invio e-mail (SMTP)
+    provider: ""
+    purpose: Invio di notifiche di eventi, attività in scadenza e riepiloghi
+    location: ""
+    selected: true
