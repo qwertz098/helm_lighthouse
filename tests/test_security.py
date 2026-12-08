@@ -218,3 +218,86 @@ def test_config_from_yaml_values():
     assert config.Config().lighthouses is not config.Config().lighthouses
     with pytest.raises(ValueError):
         config._from_dict(config.Config, {"port": "eighty"})
+
+
+# ── failed logins, access link ───────────────────────────────────────────────
+
+@pytest.fixture
+def quiet(monkeypatch):
+    monkeypatch.setattr(security, "_failed", {})
+
+
+def test_wrong_passwords_lock_the_address_out_for_a_growing_time(client, quiet):
+    client.cfg.admin_user, client.cfg.admin_password = "admin", "secret"
+    assert client.get("/save").status_code == 401                  # first visit: no try
+    for _ in range(security.FREE_TRIES):
+        assert client.get("/save", auth=("admin", "wrong")).status_code == 401
+    assert client.get("/save", auth=("admin", "secret")).status_code == 200    # free tries: no lock, and forgotten
+    for _ in range(security.FREE_TRIES + 1):
+        client.get("/save", auth=("admin", "wrong"))
+    r = client.get("/save", auth=("admin", "secret"))              # locked: the right one is refused too
+    assert r.status_code == 429 and 0 < int(r.headers["retry-after"]) <= security.LOCK_SECONDS
+    assert client.post("/api/sync/issues").status_code == 200     # the Helms are not affected
+
+
+def test_lock_time_doubles_and_ends(quiet):
+    for i in range(security.FREE_TRIES):
+        security.login_failed("a", now=100.0)
+    assert security.locked_for("a", now=100.0) == 0
+    security.login_failed("a", now=100.0)
+    assert security.locked_for("a", now=100.0) == 30 and security.locked_for("a", now=131.0) == 0
+    security.login_failed("a", now=131.0)
+    assert security.locked_for("a", now=131.0) == 60
+    for _ in range(20):
+        security.login_failed("a", now=200.0)
+    assert security.locked_for("a", now=200.0) == security.LOCK_MAX
+    assert security.locked_for("b", now=200.0) == 0               # per address
+
+
+@pytest.mark.parametrize("peer, forwarded, expected", [
+    ("172.18.0.3", "198.51.100.7", "198.51.100.7"),               # behind the proxy in the Docker network
+    ("172.18.0.3", "1.2.3.4, 198.51.100.7", "198.51.100.7"),      # what the visitor sent is ignored
+    ("93.184.216.34", "10.0.0.1", "93.184.216.34"),               # directly from the internet: headers do not count
+    ("192.168.1.5", "", "192.168.1.5"),
+])
+def test_client_address(peer, forwarded, expected):
+    from starlette.datastructures import Headers
+    headers = Headers({"x-forwarded-for": forwarded} if forwarded else {})
+    assert security.client_address({"client": (peer, 1234)}, headers) == expected
+
+
+def test_access_link(client, quiet):
+    client.cfg.access_token = "tok-123"
+    assert client.get("/save").status_code == 404                  # nothing to see
+    assert client.get("/save?access=nope").status_code == 404
+    assert client.post("/api/sync/issues").status_code == 200     # the Helms need no link
+    r = client.get("/save?x=1&access=tok-123", follow_redirects=False,
+                   headers={"X-Forwarded-Proto": "https"})
+    assert r.status_code == 303 and r.headers["location"] == "/save?x=1"
+    cookie = r.headers["set-cookie"]
+    assert "tok-123" not in cookie and "HttpOnly" in cookie and "Secure" in cookie and "SameSite=lax" in cookie
+    value = cookie.split(";")[0].split("=", 1)[1]
+    assert client.get("/save", headers={"Cookie": f"helm_access={value}"}).status_code == 200
+    assert client.get("/save", headers={"Cookie": "helm_access=wrong"}).status_code == 404
+
+
+def test_access_link_comes_before_the_login_and_is_not_guessable(client, quiet):
+    client.cfg.access_token = "tok-123"
+    client.cfg.admin_user, client.cfg.admin_password = "admin", "secret"
+    r = client.get("/save", auth=("admin", "secret"))
+    assert r.status_code == 404 and "www-authenticate" not in r.headers
+    value = security._access_cookie_value("tok-123")
+    assert client.get("/save", headers={"Cookie": f"helm_access={value}"}).status_code == 401
+    assert client.get("/save", auth=("admin", "secret"), headers={"Cookie": f"helm_access={value}"}).status_code == 200
+    for _ in range(security.FREE_TRIES + 1):
+        client.get("/save?access=guess")
+    assert client.get("/save?access=tok-123", follow_redirects=False).status_code == 404   # locked out
+
+
+def test_backup_manifest_is_never_unpacked_when_huge(tmp_path):
+    from app.services import backup
+    path = tmp_path / "b.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("manifest.json", b" " * (2 * 1024 * 1024))
+    with pytest.raises(ValueError, match="too large"):
+        backup.manifest(path)

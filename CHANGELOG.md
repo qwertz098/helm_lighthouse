@@ -7,6 +7,15 @@ unter **Achtung beim Update**.
 ## [Unreleased]
 
 ### Neu
+- **Login-Bremse**: Nach fünf falschen Admin-Passwörtern von einer Adresse wird diese
+  für eine wachsende Zeit gesperrt (30 s bis 15 min).
+- **Zugangslink** (`HELM_ACCESS_TOKEN` / `access_token`, optional): Ohne das Cookie, das
+  einmaliges Öffnen von `/?access=<token>` setzt, antwortet die Oberfläche mit 404. Die
+  Sync-API der Helms ist ausgenommen.
+- README: Lighthouse hinter einem Reverse Proxy (Caddy, Nginx Proxy Manager mit
+  Advanced-Feld oder Access List).
+- Ein Backup, das ein Helm schickt, wird abgelehnt, wenn sein Manifest größer als 1 MB ist
+  (schützt den Arbeitsspeicher der Lighthouse).
 - Lighthouse: Seite **Overview** (Startseite) über alle Helms – Summen, eine Kachel je Helm
   mit online/zuletzt gesehen, Version und Zählern, fällige und zuletzt geänderte Einträge.
 - Lighthouse: Die Issue-Liste zeigt in jeder Zeile den Helm, von dem das Issue stammt.

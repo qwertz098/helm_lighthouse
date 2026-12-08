@@ -96,6 +96,176 @@ Hintergrund) Weiterleitungen auf einen anderen Host. Standard: aus – Weiterlei
 werden nur auf demselben Host verfolgt (z. B. http → https oder `/` → `/index.html`),
 damit ein Gerät Helm nicht an beliebige Adressen im Anlagennetz schicken kann.
 
+## Lighthouse hinter einem Reverse Proxy (Caddy, Nginx Proxy Manager)
+
+Nur die Lighthouse muss von außen erreichbar sein. Jeder Helm baut seine Verbindungen
+selbst auf (ausgehend, per HTTPS zur Lighthouse); die Lighthouse verbindet sich nie zu
+einem Helm. Am Helm muss also kein Port geöffnet werden.
+
+Die Lighthouse hat zwei getrennte Zugänge:
+
+| Pfad | Wer | Schutz |
+|---|---|---|
+| `/api/sync/*` | die Helms | Token je Helm (`Authorization: Bearer …`). Ändernde Anfragen ohne bekanntes Token werden abgewiesen, bevor Daten angenommen werden. Das Admin-Login gilt hier nicht. |
+| alles andere | Menschen im Browser | Admin-Login (`HELM_ADMIN_USER` / `HELM_ADMIN_PASSWORD`, HTTP Basic). Ohne diese beiden Werte ist die Oberfläche offen. |
+
+Daraus folgt für jeden Proxy:
+
+1. **Nur der Proxy ist erreichbar.** Den Port der Lighthouse nicht veröffentlichen
+   (`ports:` entfernen oder an `127.0.0.1:8002:8080` binden) und den Proxy im selben
+   Docker-Netz auf `lighthouse:8080` zeigen lassen.
+2. **TLS am Proxy**, im Helm die Lighthouse als `https://…` eintragen. Ohne TLS gehen
+   Token und Admin-Passwort im Klartext über die Leitung.
+3. **Admin-Login setzen**, mit einem eigenen, langen Passwort (das Beispiel aus der
+   `docker-compose.yml` ersetzen).
+4. **Kein Login des Proxys vor `/api/sync/*`.** Die Helms schicken nur ihr Token; ein
+   Login am Proxy (Basic-Auth, Authelia, …) sperrt sie aus. Ein Basic-Login des Proxys
+   verträgt sich auch mit dem Admin-Login der App nicht: beide benutzen denselben Header.
+5. **Oberfläche zusätzlich einschränken** (empfohlen): alles außer `/api/sync/*` nur aus
+   dem eigenen Netz oder VPN zulassen. Muss sie von überall erreichbar sein, den
+   [Zugangslink](#zugangslink-und-login-bremse) setzen.
+6. **Große Uploads durchlassen.** Backups der Helms kommen über `/api/sync/backup` und
+   dürfen bis `max_backup_mb` groß sein (Standard 10 000 MB), andere Uploads bis
+   `max_upload_mb` (Standard 200 MB).
+7. **Host-Header unverändert weitergeben** (Standard bei Caddy und NPM). Scheitert das
+   Speichern in der Oberfläche mit 403 „cross-site request“, die öffentliche Adresse
+   unter `trusted_origins` in der `config.yaml` eintragen.
+
+Ein verlorenes Token sperrt oder ersetzt man unter Settings › Lighthouse („Revoke“,
+„Regenerate“).
+
+### Zugangslink und Login-Bremse
+
+**Login-Bremse** (immer aktiv, sobald ein Admin-Login gesetzt ist): Fünf falsche
+Passwörter von einer Adresse kosten nichts. Jedes weitere sperrt diese Adresse für eine
+Zeit, die sich verdoppelt (30 s bis 15 min); in dieser Zeit wird auch das richtige
+Passwort mit 429 abgewiesen. Ein richtiges Login oder eine Stunde Ruhe setzt den Zähler
+zurück, ein Neustart ebenfalls. Hinter einem Proxy im Docker-Netz zählt die Adresse, die
+der Proxy in `X-Forwarded-For` einträgt.
+
+**Zugangslink** (`HELM_ACCESS_TOKEN` oder `access_token` in der `config.yaml`, leer = aus):
+Ist er gesetzt, antwortet die Oberfläche jedem ohne Zugangs-Cookie mit 404 – auch die
+Login-Abfrage erscheint nicht, ein Scanner sieht also nicht, dass hier eine Lighthouse
+läuft. Das Cookie bekommt ein Browser, indem er einmal eine beliebige Seite mit dem Token
+öffnet:
+
+```
+https://lighthouse.example.com/?access=<token>
+```
+
+Die App setzt das Cookie (90 Tage, `HttpOnly`, bei HTTPS `Secure`) und leitet auf die
+Adresse ohne Token um; danach kommt wie gewohnt das Admin-Login. Der Link ersetzt das
+Login nicht, er steht davor. `/api/sync/*` ist ausgenommen – die Helms brauchen ihn nicht.
+Falsche Token zählen für die Login-Bremse. Ein langes Zufallstoken wählen, z. B.
+`openssl rand -hex 24`; ein neues Token macht alle ausgegebenen Cookies ungültig.
+
+### Caddy
+
+```
+lighthouse.example.com {
+    @ui_von_aussen {
+        not path /api/sync/*
+        not remote_ip 192.168.0.0/16 10.8.0.0/24
+    }
+    respond @ui_von_aussen 403
+    reverse_proxy lighthouse:8080
+}
+```
+
+Caddy holt das Zertifikat selbst und begrenzt die Größe von Uploads nicht. Ohne
+Einschränkung der Oberfläche genügt die Zeile `reverse_proxy`.
+
+### Nginx Proxy Manager
+
+**Proxy Host anlegen** (Hosts › Proxy Hosts › Add Proxy Host):
+
+- *Details*: Domain Names `lighthouse.example.com`, Scheme `http`, Forward Hostname
+  `lighthouse` (Name des Containers; NPM und Lighthouse im selben Docker-Netz, sonst
+  die IP des Hosts und der veröffentlichte Port), Forward Port `8080`,
+  „Block Common Exploits“ an. Websockets werden nicht gebraucht.
+- *Access List*: **Publicly Accessible** lassen und die Einschränkung im Advanced-Feld
+  setzen (unten), oder eine Access List wählen (siehe
+  [Oberfläche per Access List freigeben](#oberfläche-per-access-list-freigeben)).
+- *SSL*: „Request a new SSL Certificate“, „Force SSL“, „HTTP/2 Support“ und
+  „HSTS Enabled“ an.
+- *Advanced* (Custom Nginx Configuration):
+
+```nginx
+# Oberfläche nur aus dem eigenen Netz / VPN (Bereiche anpassen; weglassen = von überall)
+allow 192.168.0.0/16;
+allow 10.8.0.0/24;
+deny all;
+
+# Die Helms: von überall, geschützt durch ihr Token; große Backups, direkt durchgereicht
+location /api/sync/ {
+    allow all;
+    client_max_body_size 10000m;
+    proxy_request_buffering off;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+    include conf.d/include/proxy.conf;
+}
+```
+
+`allow`/`deny` oben gelten für den ganzen Host, der Block `location /api/sync/` hebt
+sie für die Helms auf. `include conf.d/include/proxy.conf` leitet wie der Proxy Host
+selbst an `lighthouse:8080` weiter. `client_max_body_size` passend zu `max_backup_mb`
+wählen; ohne diese Zeile nimmt NPM nur Uploads bis zu seiner eigenen Grenze an, große
+Backups scheitern dann mit 413.
+
+Steht NPM selbst hinter einem weiteren Proxy oder einer Cloud-Firewall, sieht es als
+Absender nur dessen Adresse. Dann die Einschränkung dort vornehmen oder weglassen.
+
+#### Oberfläche per Access List freigeben
+
+Statt `allow`/`deny` im Advanced-Feld lässt sich die Oberfläche über eine Access List
+von NPM freigeben (Access Lists › Add Access List, dann im Proxy Host auswählen). Die
+Zeilen `allow … deny all;` oben entfallen dann; der Block `location /api/sync/` bleibt
+und bekommt eine Zeile mehr, damit die Helms an der Access List vorbeikommen:
+
+```nginx
+location /api/sync/ {
+    auth_basic off;
+    allow all;
+    client_max_body_size 10000m;
+    proxy_request_buffering off;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+    include conf.d/include/proxy.conf;
+}
+```
+
+Was die Access List leistet, hängt davon ab, welchen Teil man ausfüllt:
+
+- **Access (IP-Adressen)**: `allow` für die eigenen Netze, danach `deny all`. Das genügt
+  als Schutz der Oberfläche: Von außen ist sie nicht erreichbar, es gibt nichts zu
+  erraten. Voraussetzung sind eine feste Adresse oder ein VPN und dass NPM die echte
+  Absenderadresse sieht.
+- **Authorization (Benutzer und Passwort)**: dieselbe Art Schutz wie das Admin-Login der
+  App, eine Stufe davor. NPM bremst falsche Passwörter nicht und sperrt nichts; sicher ist
+  das nur mit einem langen Zufallspasswort. NPM und die App benutzen denselben Header, der
+  Browser schickt nur ein Paar Zugangsdaten: Entweder haben beide denselben Benutzer und
+  dasselbe Passwort, oder das Admin-Login der App bleibt leer. Zwei verschiedene
+  Passwörter hintereinander gehen nicht.
+- „Satisfy Any“ lässt durch, wer eine der beiden Bedingungen erfüllt (im eigenen Netz
+  ohne Passwort, von außen mit Passwort).
+
+Muss die Oberfläche von überall erreichbar sein, ist der
+[Zugangslink](#zugangslink-und-login-bremse) der App mit dem Admin-Login der passendere
+Schutz als ein Passwort in der Access List: Er bremst Rateversuche und verbirgt die
+Lighthouse.
+
+**Prüfen** (von außerhalb des eigenen Netzes):
+
+```bash
+curl -i https://lighthouse.example.com/api/sync/version   # 401 (kein Token): die Helms kommen durch
+curl -i https://lighthouse.example.com/                   # 403: Oberfläche gesperrt (mit Zugangslink: 404)
+```
+
+Aus dem eigenen Netz fragt der Browser beim Öffnen nach dem Admin-Login. Ob ein Helm
+durchkommt, zeigt „Last seen“ in der Instanzenliste der Lighthouse (Settings ›
+Lighthouse); im Fehlerfall steht der HTTP-Status im Log des Helms.
+
 ## Verträge zur Auftragsverarbeitung
 
 Menü **Contracts**. Ein Vertrag ist ein Issue vom Typ `contract` und wird wie alle Issues
