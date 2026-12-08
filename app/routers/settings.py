@@ -8,7 +8,7 @@ import secrets
 from ..web import Form, HTTPException, Request, Router
 from starlette.responses import HTMLResponse
 
-from ..config import get_config, load_config
+from ..config import get_config
 from ..db import get_db
 from ..services.fsutil import content_disposition
 from ..services.issue_index import sync_index
@@ -18,24 +18,7 @@ from .sync import hash_token
 router = Router(prefix="/settings")
 
 
-def _cfg_path() -> Path:
-    return Path(os.environ.get("APP_CONFIG", "config.yaml"))
-
-
-def _save(data: dict) -> None:
-    path = _cfg_path()
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(yaml.dump(data, allow_unicode=True, sort_keys=False, default_flow_style=False), encoding="utf-8")
-    os.replace(tmp, path)
-    # reload the singleton; data paths only change with a restart (the DB is open)
-    load_config(keep_paths=True)
-
-
-def _current_yaml() -> dict:
-    path = _cfg_path()
-    if path.exists():
-        return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return {}
+from ..config import current_yaml as _current_yaml, save_yaml as _save   # noqa: E402
 
 
 @router.post("/sync", response_class=HTMLResponse)
@@ -92,6 +75,63 @@ async def settings_page(request: Request):
     cfg = get_config()
     return templates.TemplateResponse(request, "settings/settings.html",
                                       {"cfg": cfg, "area_names": group_names(cfg.tile_areas)})
+
+
+# ── Parties of the data processing agreement ─────────────────────────────────
+
+@router.post("/parties", response_class=HTMLResponse)
+async def save_parties(request: Request):
+    """Provider and operator (Helm), or the provider only (Lighthouse); on a Helm
+    also whether these come from the Lighthouse."""
+    from ..services.provision import PARTY_FIELDS
+    form = await request.form()
+    cfg = get_config()
+    data = _current_yaml()
+    roles = ("provider",) if cfg.mode == "lighthouse" else ("provider", "operator")
+    managed = set(cfg.managed_by_lighthouse) if cfg.settings_from_lighthouse else set()
+    for role in roles:
+        if role not in managed:
+            data[role] = {k: str(form.get(f"{role}_{k}", "")).strip() for k in PARTY_FIELDS}
+    if cfg.mode != "lighthouse":
+        data["settings_from_lighthouse"] = form.get("settings_from_lighthouse") == "on"
+        if not data["settings_from_lighthouse"]:
+            data.pop("managed_by_lighthouse", None)
+    _save(data)
+    return HTMLResponse('<span class="save-ok">✓ Saved</span>')
+
+
+@router.get("/lighthouse/instances/{site_name}/provision", response_class=HTMLResponse)
+async def instance_provision_form(request: Request, site_name: str):
+    from ..services import provision as prov
+    db = await get_db()
+    async with db.execute("SELECT site_name, provision FROM sync_instances WHERE site_name = ?", (site_name,)) as cur:
+        row = await cur.fetchone()
+    if not row:
+        raise HTTPException(404)
+    p = prov.load_instance(row["provision"])
+    return templates.TemplateResponse(request, "settings/_instance_provision.html",
+                                      {"site_name": site_name, "operator": p["operator"], "smtp": p["smtp"]})
+
+
+@router.post("/lighthouse/instances/{site_name}/provision", response_class=HTMLResponse)
+async def save_instance_provision(request: Request, site_name: str):
+    """Operator and (optionally) email settings handed to this Helm."""
+    import json as _json
+    from ..services import provision as prov
+    form = await request.form()
+    value = {"operator": {k: str(form.get(f"operator_{k}", "")).strip() for k in prov.PARTY_FIELDS}}
+    if form.get("send_smtp") == "on":
+        value["smtp"] = prov.smtp({
+            "enabled": form.get("smtp_enabled") == "on", "host": form.get("smtp_host"),
+            "port": form.get("smtp_port"), "tls": form.get("smtp_tls") == "on",
+            "username": form.get("smtp_username"), "password": form.get("smtp_password"),
+            "from_address": form.get("smtp_from_address"), "to_addresses": str(form.get("smtp_to_addresses", ""))})
+    db = await get_db()
+    await db.execute("UPDATE sync_instances SET provision = ? WHERE site_name = ?",
+                     (_json.dumps(value), site_name))
+    await db.commit()
+    return HTMLResponse('<span class="save-ok">✓ Saved — the Helm takes it with its next sync, '
+                        'if "Take from Lighthouse" is on there</span>')
 
 
 # ── Device areas ─────────────────────────────────────────────────────────────

@@ -9,7 +9,7 @@ from starlette.routing import Mount
 from .assets import CachedStaticFiles, CompressMiddleware
 from .config import load_config, get_config
 from .db import get_db, close_db
-from .routers import issues, docs, plantdoc, settings
+from .routers import contract, issues, docs, plantdoc, settings
 from .services.issue_index import sync_index
 from .services.notifier import start_scheduler
 
@@ -68,7 +68,7 @@ async def root():
 
 routes = [Mount("/static", CachedStaticFiles(directory="static"), name="static"),
           *root_router.routes, *issues.router.routes, *docs.router.routes, *plantdoc.router.routes,
-          *settings.router.routes]
+          *settings.router.routes, *contract.router.routes]
 exception_handlers = {HTTPException: error_response}
 
 if not _is_lighthouse:

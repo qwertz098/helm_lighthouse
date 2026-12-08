@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Contracts{% endblock %}
+{% block content %}
+{% set status_labels = {'open': 'Draft', 'in_progress': 'Signed by operator', 'closed': 'Signed by both'} %}
+<div class="flex items-center justify-between" style="margin-bottom:20px">
+  <h1 class="page-title">Data processing agreements</h1>
+  <a class="btn btn-secondary btn-sm" href="/contract/texts">Contract texts</a>
+</div>
+
+{% if can_create %}
+<div class="card" style="margin-bottom:20px">
+  <div class="card-header"><strong>New contract</strong></div>
+  <div class="card-body">
+    <form method="post" action="/contract/new" class="ct-new">
+      <label class="form-label">Leading language <span class="ct-muted">(left column, prevails)</span>
+        <select class="form-control" name="lead">
+          {% for code, name in languages.items() %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="form-label">Second language <span class="ct-muted">(optional)</span>
+        <select class="form-control" name="second">
+          <option value="">— one language only —</option>
+          {% for code, name in languages.items() %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
+        </select>
+      </label>
+      <button class="btn btn-primary" type="submit">Create draft</button>
+    </form>
+    <p class="ct-muted" style="margin:10px 0 0">The draft takes the parties from Settings and the texts from
+      <a href="/contract/texts">Contract texts</a>; both can still be changed in the draft.</p>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  {% if items %}
+  <table class="ct-table">
+    <thead><tr><th>Contract</th>{% if lighthouse %}<th>Helm</th>{% endif %}<th>Status</th><th>Signed</th><th>Changed</th></tr></thead>
+    <tbody>
+    {% for i in items %}
+      <tr>
+        <td><a href="/contract/{{ i.id }}">{{ i.title }}</a></td>
+        {% if lighthouse %}<td>{% if i.origin_site %}<span class="site-chip">{{ site_names.get(i.origin_site, i.origin_site[:8]) }}</span>{% endif %}</td>{% endif %}
+        <td><span class="badge {{ 'badge-ok' if i.status == 'closed' else ('badge-warn' if i.status == 'in_progress' else 'badge-info') }}">{{ status_labels.get(i.status, i.status) }}</span></td>
+        <td>{{ (i.signed_at or '')[:10] }}</td>
+        <td>{{ (i.modified or '')[:10] }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="card-body ct-muted">No contracts yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

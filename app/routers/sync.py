@@ -104,6 +104,16 @@ async def version(request: Request):
     return {"release": RELEASE, "features": FEATURES}
 
 
+@router.get("/provision")
+async def provision(request: Request, site: str = ""):
+    """Settings for the asking Helm: parties, email settings (if set here for it),
+    contract texts. Only for read-write instances: the token is the Helm's own."""
+    from ..services import provision as prov
+    db = await get_db()
+    instance = await _check_auth(request, db, provided_site_id=site)
+    return prov.payload(get_config(), instance.get("provision"))
+
+
 # ── Issue sync ────────────────────────────────────────────────────────────────
 
 @router.post("/issues")

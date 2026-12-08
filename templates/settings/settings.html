@@ -99,6 +99,8 @@
   })();
   </script>
 
+  {% include "settings/_parties.html" %}
+
   <!-- ── SMTP ── -->
   <div class="card">
     <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
@@ -112,10 +114,13 @@
       </div>
     </div>
     <div class="card-body">
+      {% set smtp_ro = cfg.settings_from_lighthouse and 'smtp' in cfg.managed_by_lighthouse %}
       <form hx-post="/settings/smtp"
             hx-target="#smtp-status"
             hx-swap="innerHTML"
             class="form-grid">
+        {% if smtp_ro %}<p style="grid-column:span 2;color:var(--muted);font-size:13px;margin:0">Set by the Lighthouse (Settings › Parties: take from the Lighthouse).</p>{% endif %}
+        <fieldset {% if smtp_ro %}disabled{% endif %} style="display:contents">
 
         <div style="grid-column:span 2">
           <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
@@ -155,6 +160,7 @@
         <div style="grid-column:span 2">
           <button type="submit" class="btn btn-primary btn-sm">Save</button>
         </div>
+        </fieldset>
       </form>
     </div>
   </div>
@@ -173,7 +179,7 @@
 
         <div class="form-group">
           <label class="form-label">Base URL (used in email links)</label>
-          <input class="form-control" name="base_url" value="{{ cfg.notifications.base_url }}" placeholder="https://helm.example.com">
+          <input class="form-control" name="base_url" value="{{ cfg.notifications.base_url }}" placeholder="http://192.168.1.20:8081">
         </div>
         <div class="form-group">
           <label class="form-label">Send time (hour, 0–23)</label>
@@ -318,7 +324,7 @@
           </div>
           <div class="form-group" style="margin:0">
             <label class="form-label">URL <span style="color:var(--muted);font-weight:400">(optional)</span></label>
-            <input class="form-control" name="url" placeholder="https://helm.example.com">
+            <input class="form-control" name="url" placeholder="http://192.168.1.20:8081">
           </div>
           <button type="submit" class="btn btn-primary btn-sm">Generate token</button>
           <div style="grid-column:span 3;margin-top:-4px">

@@ -35,6 +35,10 @@
                 hx-target="#instances-list"
                 hx-swap="innerHTML"
                 hx-confirm="Regenerate the token of '{{ item.site_name }}'?&#10;&#10;The instance cannot sync until the new token is entered in its settings.">Regenerate</button>
+        <button class="btn btn-secondary btn-sm"
+                hx-get="/settings/lighthouse/instances/{{ item.site_name | urlencode }}/provision"
+                hx-target="#instance-prov" hx-swap="innerHTML"
+                title="Operator and email settings handed to this Helm">Settings</button>
         {% if item.site_id %}
         <a class="btn btn-secondary btn-sm"
            href="/settings/lighthouse/instances/{{ item.site_id | urlencode }}/dashboard"
@@ -52,6 +56,7 @@
     {% endfor %}
   </tbody>
 </table>
+<div id="instance-prov"></div>
 {% else %}
 <p style="color:var(--muted);font-size:13px;margin:0">No instances registered yet.</p>
 {% endif %}

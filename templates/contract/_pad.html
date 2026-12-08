@@ -1,0 +1,35 @@
+{# signature pad; pad = "sign" | "countersign" #}
+<div class="ct-pad" data-action="{{ pad }}">
+  <input class="form-control ct-pad-name" placeholder="Full name" style="margin:8px 0">
+  <div class="ct-pad-frame"><span class="ct-pad-hint">Sign here</span><canvas></canvas></div>
+  <div class="ct-actions">
+    <button type="button" class="btn btn-secondary btn-sm" data-clear>Clear</button>
+    <button type="button" class="btn btn-primary btn-sm" data-submit>{{ btn }}</button>
+  </div>
+</div>
+<script>
+(function () {
+  const root = document.currentScript.previousElementSibling;
+  const canvas = root.querySelector('canvas'), ctx = canvas.getContext('2d');
+  const hint = root.querySelector('.ct-pad-hint');
+  let drawing = false, drawn = false;
+  function fit() { const r = canvas.getBoundingClientRect(); if (r.width && canvas.width !== Math.round(r.width)) { canvas.width = Math.round(r.width); canvas.height = Math.round(r.height); } }
+  requestAnimationFrame(fit); window.addEventListener('resize', fit);
+  const pos = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  canvas.addEventListener('pointerdown', e => { fit(); drawing = true; hint.style.display = 'none'; ctx.beginPath(); ctx.moveTo(...pos(e)); canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', e => { if (!drawing) return; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = '#111'; ctx.lineTo(...pos(e)); ctx.stroke(); drawn = true; });
+  canvas.addEventListener('pointerup', () => drawing = false);
+  root.querySelector('[data-clear]').onclick = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); drawn = false; hint.style.display = ''; };
+  root.querySelector('[data-submit]').onclick = async (ev) => {
+    const name = root.querySelector('.ct-pad-name').value.trim();
+    if (!name) return showToast('Please enter your name.', 'error');
+    if (!drawn) return showToast('Please sign in the box.', 'error');
+    const btn = ev.target; btn.disabled = true;
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+    const res = await fetch(`/contract/{{ meta.id }}/${root.dataset.action}?name=${encodeURIComponent(name)}`,
+                            { method: 'POST', body: blob, headers: { 'Content-Type': 'image/png' } });
+    if (res.ok) location.reload();
+    else { showToast((await res.text()).slice(0, 200), 'error'); btn.disabled = false; }
+  };
+})();
+</script>

@@ -12,6 +12,14 @@ unter **Achtung beim Update**.
 - Lighthouse: Die Issue-Liste zeigt in jeder Zeile den Helm, von dem das Issue stammt.
 - Settings zeigen neben der Version, mit welchen Versionen der Gegenseite sie
   zusammenarbeitet (mindestens / empfohlen). Ein Helm meldet seine Version an die Lighthouse.
+- **Verträge zur Auftragsverarbeitung** (Menü Contracts): ein- oder zweisprachig, Texte ab
+  Werk in Deutsch, Englisch und Italienisch, eigene Texte und Blöcke je Sprache, die Updates
+  nicht überschreiben; AI-hint-Button für Übersetzungen. Dienste und Unterauftragsverarbeiter
+  (u. a. externe InfluxDB für OPC2Influx, IXON, Hosting der Lighthouse, SMTP) je Vertrag
+  wählbar und ergänzbar. Unterschrift des Betreibers im Helm, Gegenzeichnung auf der
+  Lighthouse (ohne Lighthouse im Helm), Hash und Siegel, zweispaltiges PDF, neue Versionen.
+- Settings › Parties: Anbieter und Betreiber. Die Lighthouse kann jedem Helm Betreiberdaten,
+  E-Mail-Einstellungen und Vertragstexte vorgeben.
 
 ### Behoben
 - Ein Helm schickt einer neu eingetragenen Lighthouse (oder nach neuem Token) seinen ganzen

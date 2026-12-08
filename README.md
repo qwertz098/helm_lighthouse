@@ -10,6 +10,7 @@ Intranet-Dashboard für Industrie- und OT-Umgebungen. Kombiniert einen Issue-Tra
 | **Issues** | WYSIWYG-Editor (Tiptap), Statusverwaltung, Prioritäten, Tags, Fälligkeitsdatum, Anhänge, Archiv |
 | **Dokumente** | Datei-Browser, Upload, ZIP-Extraktion, Vorschau (PDF, Bilder, Markdown) |
 | **PlanQ** | Optional: die Anlagendoku aus PlanQ (HTML oder ZIP mit Artikelunterlagen) als eigener Menüpunkt, eingebettet |
+| **Verträge** | Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO) ein- oder zweisprachig (DE/EN/IT ab Werk), Dienste und Unterauftragsverarbeiter je Vertrag wählbar, Unterschrift des Betreibers im Helm, Gegenzeichnung auf der Lighthouse (ohne Lighthouse im Helm), Hash und Siegel, zweispaltiges PDF, neue Versionen bei geändertem Umfang |
 | **E-Mail** | Fälligkeitsalarme, tägliche/wöchentliche/monatliche/jährliche Digest-Mails |
 | **Settings** | Grafische Konfiguration, SMTP-Test, manueller Index-Sync, Issue-De-Archivierung |
 
@@ -79,7 +80,7 @@ smtp:
     - empfaenger@example.com
 
 notifications:
-  base_url:     https://helm.example.com   # Adresse des Helms, für Links in E-Mails
+  base_url:     http://192.168.1.20:8081   # Adresse des Helms im Anlagennetz, für Links in E-Mails
   trigger_hour: 7           # Uhrzeit für Alarme und Digests
   due_tomorrow: true
   digest_daily: false
@@ -94,6 +95,29 @@ Pfad zur Config-Datei über Umgebungsvariable `APP_CONFIG` änderbar (Standard: 
 Hintergrund) Weiterleitungen auf einen anderen Host. Standard: aus – Weiterleitungen
 werden nur auf demselben Host verfolgt (z. B. http → https oder `/` → `/index.html`),
 damit ein Gerät Helm nicht an beliebige Adressen im Anlagennetz schicken kann.
+
+## Verträge zur Auftragsverarbeitung
+
+Menü **Contracts**. Ein Vertrag ist ein Issue vom Typ `contract` und wird wie alle Issues
+synchronisiert.
+
+- **Parteien**: Anbieter (Auftragsverarbeiter) und Betreiber (Verantwortlicher) unter
+  Settings › Parties. Ein Helm kann sie, die E-Mail-Einstellungen und die Vertragstexte von
+  der Lighthouse übernehmen (Settings › Lighthouse › Helm › Settings).
+- **Texte**: ab Werk in `app/contract/avv_<sprache>.yaml` (DE, EN, IT; gleiche Block-IDs).
+  Eigene Änderungen und Blöcke stehen in `contract_texts.yaml` neben `dashboard.yaml` und
+  bleiben bei Updates erhalten; neue Blöcke ab Werk kommen dazu, ein überarbeiteter Werkstext
+  wird markiert. Weitere Sprachen: eine Datei `avv_<code>.yaml` mit denselben IDs, der
+  Button **AI hint** kopiert eine Anleitung samt Texten für ein LLM.
+- **Zweisprachig (optional)**: führende Sprache links und maßgeblich, gleiche Abschnitte und
+  Absätze beginnen nebeneinander auf gleicher Höhe.
+- **Unterschrift**: Der Betreiber unterschreibt im Helm; der Inhalt wird gehasht (sha256) und
+  mit der Unterschrift versiegelt. Der Anbieter zeichnet auf der Lighthouse gegen – ein Helm
+  ohne Lighthouse zeigt die Gegenzeichnung selbst. Ein Helm übernimmt von der Lighthouse nur
+  die Gegenzeichnung desselben Inhalts.
+- **Umfang ändern**: „New version“ legt einen Entwurf mit Version+1 an, der auf den alten verweist.
+
+Die Vertragstexte sind eine Vorlage und vor der Verwendung rechtlich zu prüfen.
 
 ## Datenformat Issues
 

@@ -112,6 +112,14 @@ def store_incoming(zip_path: Path, meta: dict[str, Any], body: str, files: dict[
             here = {}       # unreadable: the incoming copy repairs it
         if here.get("signed_at") and here.get("signed_at") != meta.get("signed_at"):
             raise IssueConflict("signed here")
+        if here.get("signed_at") and here.get("type") == "contract":
+            # only the countersignature may be added: same content, same operator seal
+            mine, theirs = here.get("contract") or {}, meta.get("contract") or {}
+            if (mine.get("hash"), mine.get("seal")) != (theirs.get("hash"), theirs.get("seal"))                     or mine.get("countersigned_at") or not theirs.get("countersigned_at"):
+                raise IssueConflict("signed here")
+            from .contracts import content_hash
+            if content_hash(theirs) != mine.get("hash"):
+                raise IssueConflict("signed here")
         if str(here.get("modified") or "") > str(meta.get("modified") or ""):
             raise IssueConflict("newer here")
     _write_files(zip_path, {**files, ISSUE_MD: build_issue_md(meta, body)})

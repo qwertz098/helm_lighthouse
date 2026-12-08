@@ -167,6 +167,9 @@ async def issue_detail(request: Request, issue_id: str):
     if not zip_path.exists():
         raise HTTPException(404, "Issue not found")
     meta, body = store.read_issue(zip_path)
+    if meta.get("type") == "contract":
+        from starlette.responses import RedirectResponse
+        return RedirectResponse(f"/contract/{issue_id}", status_code=303)
     attachments = store.list_attachments(zip_path)
 
     cfg = get_config()
@@ -242,6 +245,8 @@ async def save_issue(
 
     if meta.get("signed_at"):
         raise HTTPException(403, "Issue is signed and locked")
+    if meta.get("type") == "contract":
+        raise HTTPException(403, "Contracts are edited under /contract")
 
     meta["title"] = title
     meta["status"] = status
@@ -410,8 +415,8 @@ async def delete_issue(issue_id: str):
     zip_path = _zip_path(issue_id)
     if zip_path.exists():
         meta, _ = store.read_issue(zip_path)
-        if meta.get("type") == "report":
-            raise HTTPException(403, "Report issues cannot be deleted")
+        if meta.get("type") in ("report", "contract"):
+            raise HTTPException(403, "Reports and contracts cannot be deleted")
         store.archive_issue(zip_path)
     db = await get_db()
     await delete_issue_from_index(db, issue_id)

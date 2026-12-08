@@ -65,6 +65,7 @@ async def _init_schema(db: aiosqlite.Connection):
         ("read_only", "INTEGER NOT NULL DEFAULT 0"),
         ("site_id",   "TEXT NOT NULL DEFAULT ''"),
         ("release",   "TEXT NOT NULL DEFAULT ''"),
+        ("provision", "TEXT NOT NULL DEFAULT ''"),     # settings handed to this Helm (JSON)
     ]:
         try:
             await db.execute(f"ALTER TABLE sync_instances ADD COLUMN {col} {defval}")

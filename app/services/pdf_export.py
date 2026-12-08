@@ -240,3 +240,101 @@ def build_issue_pdf(meta: dict, body: str, signature_png: bytes | None, site_nam
 
     out = pdf.output()
     return bytes(out)
+
+
+# ── Data processing agreement: one or two columns, rows aligned ─────────────
+
+def _sc(text: Any) -> str:
+    s = str(text if text is not None else "")
+    for a, b in (("„", '"'), ("‚", "'"), ("…", "..."), ("•", "-"), ("‑", "-"), ("\u00a0", " "),
+                 ("≥", ">="), ("≤", "<="), ("→", "->")):
+        s = s.replace(a, b)
+    return _s(s)
+
+
+def build_contract_pdf(meta: dict, rows: list[dict], headings: list[str], info: list[str],
+                       signatures: list[dict], footer: str = "") -> bytes:
+    """`rows` from contracts.rows: each row starts at the same height in every column
+    (leading language left). `signatures`: [{"label", "name", "when", "png", "seal"}]."""
+    import io as _io
+    cols = max(1, len(headings))
+    pdf = _PDF()
+    pdf.site_text = footer
+    pdf.set_auto_page_break(False)
+    pdf.set_margins(15, 15, 15)
+    pdf.add_page()
+    gap = 6
+
+    def mc(*a, **k):          # left aligned: justified text tears list lines apart
+        return pdf.multi_cell(*a, align="L", **k)
+    colw = (pdf.epw - gap * (cols - 1)) / cols
+    bottom = pdf.h - 18
+
+    def need(h):
+        if pdf.get_y() + h > bottom:
+            pdf.add_page()
+
+    # Title(s)
+    pdf.set_font("helvetica", "B", 14)
+    pdf.set_text_color(20)
+    y = pdf.get_y()
+    hs = [mc(colw, 6.5, _sc(t), dry_run=True, output="HEIGHT") for t in headings]
+    for i, t in enumerate(headings):
+        pdf.set_xy(pdf.l_margin + i * (colw + gap), y)
+        mc(colw, 6.5, _sc(t), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_y(y + max(hs or [0]) + 2)
+    pdf.set_font("helvetica", "", 8)
+    pdf.set_text_color(90)
+    for line in info:
+        mc(0, 4, _sc(line), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(3)
+
+    for row in rows:
+        title = row["kind"] == "title"
+        pdf.set_font("helvetica", "B" if title else "", 10.5 if title else 9.5)
+        pdf.set_text_color(20 if title else 40)
+        lh = 5.5 if title else 4.6
+        cells = [_sc(c) for c in row["cells"]][:cols]
+        hs = [mc(colw, lh, c, dry_run=True, output="HEIGHT") if c else 0 for c in cells]
+        h = max(hs or [0])
+        if title:
+            need(h + 14)           # a heading never stands alone at the bottom
+            pdf.ln(2)
+        elif h > bottom - pdf.t_margin:
+            pass                   # taller than a page: let it run over (rare)
+        else:
+            need(h)
+        y = pdf.get_y()
+        for i, c in enumerate(cells):
+            if c:
+                pdf.set_xy(pdf.l_margin + i * (colw + gap), y)
+                mc(colw, lh, c, new_x="LMARGIN", new_y="NEXT")
+        pdf.set_y(y + h + (1 if title else 2.2))
+
+    # Signatures
+    need(60)
+    pdf.ln(6)
+    sw = (pdf.epw - gap) / 2
+    y = pdf.get_y()
+    for i, s in enumerate(signatures[:2]):
+        x = pdf.l_margin + i * (sw + gap)
+        pdf.set_xy(x, y)
+        pdf.set_font("helvetica", "B", 9)
+        pdf.set_text_color(20)
+        mc(sw, 4.5, _sc(s.get("label", "")))
+        if s.get("png"):
+            try:
+                pdf.image(_io.BytesIO(s["png"]), x=x, y=pdf.get_y() + 1, h=22)
+            except Exception:
+                pass
+        pdf.set_xy(x, y + 30)
+        pdf.set_draw_color(150)
+        pdf.line(x, y + 29, x + sw - 4, y + 29)
+        pdf.set_font("helvetica", "", 8.5)
+        mc(sw, 4.2, _sc(f"{s.get('name') or ''}\n{s.get('when') or ''}"))
+        if s.get("seal"):
+            pdf.set_x(x)
+            pdf.set_font("courier", "", 6.5)
+            pdf.set_text_color(110)
+            mc(sw, 3.2, _sc("Seal " + s["seal"]), new_x="LMARGIN", new_y="NEXT")
+    return bytes(pdf.output())

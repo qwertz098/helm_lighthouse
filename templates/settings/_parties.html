@@ -1,0 +1,36 @@
+{# Parties of the data processing agreement #}
+{% set lh = cfg.mode == 'lighthouse' %}
+{% set managed = cfg.managed_by_lighthouse if cfg.settings_from_lighthouse else [] %}
+<div class="card" id="parties">
+  <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+    <strong>{% if lh %}Provider{% else %}Parties{% endif %} <span style="color:var(--muted);font-weight:400">(data processing agreement)</span></strong>
+    <span style="display:flex;gap:10px;align-items:center"><span id="parties-status"></span>
+      <a class="btn btn-secondary btn-sm" href="/contract/texts">Contract texts</a>
+      <a class="btn btn-secondary btn-sm" href="/contract">Contracts</a></span>
+  </div>
+  <div class="card-body">
+    <p style="color:var(--muted);font-size:13px;margin:0 0 12px">
+      {% if lh %}The provider of Helm and the remote service (processor). Handed to every Helm that takes its settings from this Lighthouse; the operator of each Helm is set in its row under Lighthouse › Instances › Settings.
+      {% else %}Used in the data processing agreement (<a href="/contract">Contracts</a>). Missing data can also be entered right before signing.{% endif %}
+    </p>
+    <form hx-post="/settings/parties" hx-target="#parties-status" hx-swap="innerHTML" class="form-grid">
+      {% if not lh %}
+      <div style="grid-column:span 2">
+        <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" name="settings_from_lighthouse" {% if cfg.settings_from_lighthouse %}checked{% endif %}>
+          Take parties, email settings and contract texts from the Lighthouse
+        </label>
+        {% if cfg.settings_from_lighthouse %}<div style="color:var(--muted);font-size:12px;margin-top:4px">
+          {% if managed %}Set by the Lighthouse: {{ managed | join(', ') }}. Fetched with every sync.{% else %}Nothing received yet — fetched with the next sync.{% endif %}</div>{% endif %}
+      </div>
+      {% endif %}
+      <div style="grid-column:span 2" class="section-title">Provider <span style="color:var(--muted);font-weight:400;font-size:13px">(processor)</span></div>
+      {% with prefix = 'provider', p = cfg.provider, ro = 'provider' in managed %}{% include "settings/_party_fields.html" %}{% endwith %}
+      {% if not lh %}
+      <div style="grid-column:span 2" class="section-title">Operator <span style="color:var(--muted);font-weight:400;font-size:13px">(controller)</span></div>
+      {% with prefix = 'operator', p = cfg.operator, ro = 'operator' in managed %}{% include "settings/_party_fields.html" %}{% endwith %}
+      {% endif %}
+      <div style="grid-column:span 2"><button type="submit" class="btn btn-primary btn-sm">Save</button></div>
+    </form>
+  </div>
+</div>

@@ -302,7 +302,7 @@ async def _pull_from(target, cfg, db, issues_dir: Path) -> int:
     # What we have, from the index. Every pull compares the Lighthouse's whole list
     # with it instead of asking for "changes since the last pull": that needed both
     # clocks to agree and lost an issue for good when its download failed once.
-    async with db.execute("SELECT id, modified, signed_at FROM issues") as cur:
+    async with db.execute("SELECT id, modified, signed_at, type FROM issues") as cur:
         local = {r["id"]: r for r in await cur.fetchall()}
 
     base = target.url.rstrip("/")
@@ -323,8 +323,10 @@ async def _pull_from(target, cfg, db, issues_dir: Path) -> int:
             lh_modified = str(item.get("modified", ""))
 
             have = local.get(issue_id)
-            if have is not None and (have["signed_at"] or (have["modified"] or "") >= lh_modified):
-                continue   # ours is signed (locked) or at least as new
+            if have is not None and ((have["modified"] or "") >= lh_modified or (
+                    have["signed_at"] and have["type"] != "contract")):
+                continue   # ours is at least as new, or signed (locked); a signed contract
+                           # still takes the countersignature (checked in store_incoming)
             # archived here; the Lighthouse just has not heard of it yet
             if (archive_dir(issues_dir) / f"issue-{issue_id}.zip").exists():
                 continue
@@ -384,6 +386,8 @@ async def sync_loop(get_cfg_fn, get_db_fn) -> None:
                 seed_new_targets(cfg)
                 await retry_pending(cfg)
                 if cfg.mode == "helm":
+                    from . import provision
+                    await provision.pull(cfg)
                     await pull_changes(cfg, await get_db_fn(), cfg.issues_dir)
                     if first:
                         await push_dashboard(cfg)

@@ -25,6 +25,27 @@ async def build_issue_pdf(meta: dict, body: str, signature_png: bytes | None, si
     return out
 
 
+async def build_contract_pdf(*args) -> bytes:
+    """pdf_export.build_contract_pdf in the child process."""
+    return await _run(("contract", args))
+
+
+async def _run(payload) -> bytes:
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "app.services.pdf_worker",
+        cwd=_ROOT, stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+    )
+    out, err = await proc.communicate(pickle.dumps(payload))
+    if proc.returncode != 0:
+        raise RuntimeError(f"PDF export failed: {err.decode(errors='replace')[-500:]}")
+    return out
+
+
 if __name__ == "__main__":
-    from .pdf_export import build_issue_pdf as _build
-    sys.stdout.buffer.write(_build(*pickle.loads(sys.stdin.buffer.read())))
+    from . import pdf_export
+    args = pickle.loads(sys.stdin.buffer.read())
+    if isinstance(args, tuple) and len(args) == 2 and args[0] == "contract":
+        sys.stdout.buffer.write(pdf_export.build_contract_pdf(*args[1]))
+    else:
+        sys.stdout.buffer.write(pdf_export.build_issue_pdf(*args))

@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}{{ meta.title }}{% endblock %}
+{% block content %}
+{% set status_labels = {'open': 'Draft', 'in_progress': 'Signed by operator', 'closed': 'Signed by both'} %}
+{% set two = c.languages | length > 1 %}
+<div id="top" class="flex items-center justify-between" style="margin-bottom:8px;gap:12px;flex-wrap:wrap">
+  <h1 class="page-title" style="margin:0">{{ meta.title }}</h1>
+  <div class="ct-actions" style="margin:0">
+    <a class="btn btn-secondary btn-sm" href="/contract/{{ meta.id }}/pdf" target="_blank">PDF{% if draft %} (draft){% endif %}</a>
+    {% if helm and not draft %}
+    <form method="post" action="/contract/{{ meta.id }}/amend" style="display:inline"><button class="btn btn-secondary btn-sm" title="A new version as a draft, e.g. to change the services">New version</button></form>
+    {% endif %}
+    <a class="btn btn-secondary btn-sm" href="/contract">All contracts</a>
+  </div>
+</div>
+<div class="ct-meta">
+  <span class="badge {{ 'badge-ok' if meta.status == 'closed' else ('badge-warn' if meta.status == 'in_progress' else 'badge-info') }}">{{ status_labels.get(meta.status, meta.status) }}</span>
+  <span>Version {{ c.version }}{% if c.supersedes %} · replaces <a href="/contract/{{ c.supersedes }}">an earlier version</a>{% endif %}</span>
+  <span>{{ lang_names | join(' / ') }}{% if two %} · {{ lang_names[0] }} prevails{% endif %}</span>
+</div>
+<div class="ct-meta">
+  {% if c.hash %}
+  <code title="sha256 over the signed content">{{ c.hash }}</code>
+  {% if check.content %}<span class="badge badge-ok">content unchanged</span>{% else %}<span class="badge badge-error">content does not match the hash</span>{% endif %}
+  {% if check.signature is not none %}{% if check.signature %}<span class="badge badge-ok">operator seal ok</span>{% else %}<span class="badge badge-error">operator seal broken</span>{% endif %}{% endif %}
+  {% if check.countersignature is not none %}{% if check.countersignature %}<span class="badge badge-ok">provider seal ok</span>{% else %}<span class="badge badge-error">provider seal broken</span>{% endif %}{% endif %}
+  {% else %}
+  <span class="ct-muted">Hash after signing; currently <code>{{ current_hash[:23] }}…</code></span>
+  {% endif %}
+</div>
+
+{% if draft and helm %}
+<form method="post" action="/contract/{{ meta.id }}/save" class="card ct-block" id="draft">
+  <div class="card-header"><strong>Draft</strong> <span class="ct-muted">— changes apply to this contract only</span></div>
+  <div class="card-body">
+    <label class="form-label">Plant <input class="form-control" name="site" value="{{ c.site }}"></label>
+    <div class="ct-parties">
+      {% for role, label in [('operator', 'Operator (controller)'), ('provider', 'Provider (processor)')] %}
+      <fieldset class="ct-party"><legend>{{ label }}</legend>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 12px">{% with prefix = role, p = c.parties[role], ro = false %}{% include "settings/_party_fields.html" %}{% endwith %}</div>
+      </fieldset>
+      {% endfor %}
+    </div>
+
+    <h3 class="section-title" id="services">Services and sub-processors</h3>
+    {% for f in c.fields %}
+    <div class="ct-svc">
+      <input type="hidden" name="f.{{ f.id }}.present" value="1">
+      <div class="ct-svc-top">
+        <label class="ct-check"><input type="checkbox" name="f.{{ f.id }}.selected" value="1" {% if f.selected %}checked{% endif %}> applies</label>
+        <input class="form-control" name="f.{{ f.id }}.provider" value="{{ f.provider }}" placeholder="Provider (company, country)">
+        <input class="form-control" name="f.{{ f.id }}.location" value="{{ f.location }}" placeholder="Location of the data">
+      </div>
+      {% for lang in c.languages %}{% set t = f.texts.get(lang, {}) %}
+      <div class="ct-svc-lang">
+        <span class="ct-lang">{{ lang | upper }}</span>
+        <input class="form-control" name="f.{{ f.id }}.{{ lang }}.label" value="{{ t.label }}" placeholder="Service">
+        <input class="form-control" name="f.{{ f.id }}.{{ lang }}.purpose" value="{{ t.purpose }}" placeholder="Purpose">
+      </div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+    <div class="ct-svc">
+      <div class="ct-svc-top">
+        <span class="ct-check">Add a service</span>
+        <input class="form-control" name="new.provider" placeholder="Provider">
+        <input class="form-control" name="new.location" placeholder="Location">
+      </div>
+      <div class="ct-svc-lang">
+        <span class="ct-lang">{{ c.languages | join('+') | upper }}</span>
+        <input class="form-control" name="new.label" placeholder="Service (same text in all languages; adjust after saving)">
+        <input class="form-control" name="new.purpose" placeholder="Purpose">
+      </div>
+    </div>
+
+    <details class="ct-blocks-edit">
+      <summary>Texts of this contract</summary>
+      {% for b in c.blocks %}
+      <div class="{{ 'ct-cols' if two else '' }}">
+        {% for lang in c.languages %}{% set t = b.texts.get(lang, {}) %}
+        <div>
+          <input class="form-control ct-title" name="b.{{ b.id }}.{{ lang }}.title" value="{{ t.title }}">
+          <textarea class="form-control ct-text" name="b.{{ b.id }}.{{ lang }}.text" rows="{{ [(t.text or '').count('\n') + 2, 3] | max }}">{{ t.text }}</textarea>
+        </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </details>
+    <div class="ct-actions">
+      <button class="btn btn-primary">Save draft</button>
+      <button class="btn btn-secondary" formaction="/contract/{{ meta.id }}/reload-texts" onclick="return confirm('Replace the texts of this draft with the current contract texts? Parties and chosen services stay.')">Take current contract texts</button>
+    </div>
+  </div>
+</form>
+{% endif %}
+
+<div class="card ct-doc {{ 'ct-two' if two else '' }}">
+  {% for row in rows %}
+  <div class="ct-row ct-row-{{ row.kind }}">
+    {% for cell in row.cells %}<div class="ct-cell">{{ cell }}</div>{% endfor %}
+  </div>
+  {% endfor %}
+</div>
+
+<div class="ct-sigs">
+  <div class="card card-body">
+    <strong>Operator (controller)</strong> <span class="ct-muted">{{ c.parties.operator.company }}</span>
+    {% if not draft %}
+      {% if signature_b64 %}<div class="ct-sigimg"><img src="data:image/png;base64,{{ signature_b64 }}" alt=""></div>{% endif %}
+      <div>{{ c.signer }} · {{ (meta.signed_at or '')[:16] | replace('T', ' ') }}</div>
+      <code class="ct-seal">{{ c.seal }}</code>
+    {% elif helm %}
+      {% with pad = 'sign', btn = 'Sign contract' %}{% include "contract/_pad.html" %}{% endwith %}
+      <p class="ct-muted">Save the draft first: the saved version is signed. After signing nothing can be changed; a change of scope becomes a new version.</p>
+    {% else %}<p class="ct-muted">Not signed yet: the operator signs in Helm.</p>{% endif %}
+  </div>
+  <div class="card card-body">
+    <strong>Provider (processor)</strong> <span class="ct-muted">{{ c.parties.provider.company }}</span>
+    {% if c.countersigned_at %}
+      {% if countersignature_b64 %}<div class="ct-sigimg"><img src="data:image/png;base64,{{ countersignature_b64 }}" alt=""></div>{% endif %}
+      <div>{{ c.countersigner }} · {{ c.countersigned_at[:16] | replace('T', ' ') }}</div>
+      <code class="ct-seal">{{ c.counter_seal }}</code>
+    {% elif can_countersign %}
+      {% with pad = 'countersign', btn = 'Countersign' %}{% include "contract/_pad.html" %}{% endwith %}
+    {% elif draft %}<p class="ct-muted">Countersigned after the operator has signed.</p>
+    {% else %}<p class="ct-muted">Waiting for the provider: countersigned on the Lighthouse.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

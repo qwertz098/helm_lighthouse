@@ -65,6 +65,16 @@ class NotificationsConfig:
 
 
 @dataclass
+class PartyConfig:
+    """A party of the data processing agreement (Settings › Parties)."""
+    company: str = ""
+    address: str = ""          # several lines
+    contact: str = ""          # person, e.g. "Jane Doe, plant manager"
+    email: str = ""
+    phone: str = ""
+
+
+@dataclass
 class LighthouseTarget:
     name: str = ""
     url: str = ""
@@ -106,6 +116,15 @@ class Config:
     notifications: NotificationsConfig = field(default_factory=NotificationsConfig)
     # group names per dashboard area (Settings › Device areas); missing areas use the defaults
     tile_areas: dict[str, list[str]] = field(default_factory=dict)
+    # Parties of the data processing agreement: the provider of Helm/Lighthouse and the
+    # remote service (processor), the operator of the plant (controller)
+    provider: PartyConfig = field(default_factory=PartyConfig)
+    operator: PartyConfig = field(default_factory=PartyConfig)
+    # Helm: take parties, email settings and contract texts from the (first) Lighthouse
+    settings_from_lighthouse: bool = False
+    # what the Lighthouse set last time ("provider", "operator", "smtp", "contract_texts"):
+    # shown read-only in the settings
+    managed_by_lighthouse: list[str] = field(default_factory=list)
 
 
 _config: Config | None = None
@@ -136,7 +155,7 @@ smtp:
     - recipient@example.com
 
 notifications:
-  base_url: http://localhost:8081   # address of this Helm in email links, e.g. https://helm.example.com
+  base_url: http://localhost:8081   # address of this Helm in email links, e.g. http://192.168.1.20:8081
   trigger_hour: 7                   # hour of day to send emails (0-23)
   due_tomorrow: true                # alert for issues due the next day
   digest_daily: false
@@ -266,6 +285,28 @@ def load_config(path: str | None = None, keep_paths: bool = False) -> "Config":
         Path(d).mkdir(parents=True, exist_ok=True)
 
     return _config
+
+
+def config_path() -> Path:
+    return Path(os.environ.get("APP_CONFIG", "config.yaml"))
+
+
+def current_yaml() -> dict:
+    """config.yaml as written (without the environment overrides)."""
+    path = config_path()
+    if path.exists():
+        return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return {}
+
+
+def save_yaml(data: dict) -> None:
+    """Write config.yaml in one go and reload the settings; data paths only change
+    with a restart (the database is open)."""
+    path = config_path()
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(yaml.dump(data, allow_unicode=True, sort_keys=False, default_flow_style=False), encoding="utf-8")
+    os.replace(tmp, path)
+    load_config(keep_paths=True)
 
 
 def get_config() -> "Config":
