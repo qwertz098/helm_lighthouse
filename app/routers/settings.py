@@ -311,6 +311,13 @@ async def lighthouse_instances(request: Request):
            ORDER BY s.created"""
     ) as cur:
         items = [dict(r) for r in await cur.fetchall()]
+    from datetime import datetime
+    from .sync import dashboard_backup_path
+    for item in items:
+        # when the Helm last sent its dashboard; no button without a backup
+        path = dashboard_backup_path(item["site_id"]) if item["site_id"] else None
+        item["dashboard_at"] = (datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+                                if path and path.exists() else "")
     return templates.TemplateResponse(request, "settings/_instances.html", {"items": items})
 
 
