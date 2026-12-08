@@ -39,10 +39,13 @@
                 hx-get="/settings/lighthouse/instances/{{ item.site_name | urlencode }}/provision"
                 hx-target="#instance-prov" hx-swap="innerHTML"
                 title="Operator and email settings handed to this Helm">Settings</button>
-        {% if item.site_id %}
+        {% if item.dashboard_at %}
         <a class="btn btn-secondary btn-sm"
            href="/settings/lighthouse/instances/{{ item.site_id | urlencode }}/dashboard"
-           title="Download dashboard backup">📥 Dashboard</a>
+           title="Download dashboard backup (received {{ item.dashboard_at }})">📥 Dashboard</a>
+        {% elif item.site_id %}
+        <span class="muted" style="font-size:12px"
+              title="This Helm has not sent a dashboard yet. It does so on its next sync once it has one.">No dashboard yet</span>
         {% endif %}
         {% if not item.revoked %}
         <button class="btn btn-danger btn-sm"

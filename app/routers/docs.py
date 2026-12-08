@@ -32,9 +32,28 @@ PREVIEW_TEXT_BYTES = 1024 * 1024
 PREVIEW_EXTENSIONS ={".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".md", ".txt"}
 
 
+async def _helm_folders(cfg) -> None:
+    """On the Lighthouse every connected Helm has its folder Helms/<name>/, also
+    before it sent anything: files put there reach the Helm (if it takes them)."""
+    from ..db import get_db
+    from ..services import docs_sync
+    db = await get_db()
+    async with db.execute("SELECT site_name, site_id FROM sync_instances "
+                          "WHERE NOT revoked AND site_id IS NOT NULL AND site_id != ''") as cur:
+        rows = await cur.fetchall()
+    for r in rows:
+        folder = cfg.docs_dir / docs_sync.HELMS_FOLDER / docs_sync.helm_folder_name(r["site_name"], r["site_id"])
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+
+
 @router.get("", response_class=HTMLResponse)
 async def browse(request: Request, path: str = ""):
     cfg = get_config()
+    if cfg.mode == "lighthouse" and path.strip("/") in ("", "Helms"):
+        await _helm_folders(cfg)
     try:
         info = list_dir(cfg.docs_dir, path)
     except (ValueError, FileNotFoundError) as e:

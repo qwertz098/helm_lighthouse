@@ -296,8 +296,13 @@ def seed_new_targets(cfg) -> int:
     return count
 
 
-async def push_dashboard(cfg) -> None:
-    """Push dashboard.yaml to all configured Lighthouse instances as a backup."""
+async def push_dashboard(cfg, force: bool = False) -> None:
+    """Send dashboard.yaml to every Lighthouse as a backup. Called on every sync
+    round and after each edit: a Lighthouse gets it when its content differs from
+    what last reached it (sha256 in the sync state), so a failed send is repeated
+    the next round. `force` sends it anyway (first round after a start: the
+    Lighthouse may have lost its copy)."""
+    import hashlib
     dashboard_path = Path(cfg.dashboard_file)
     if not dashboard_path.exists():
         return
@@ -307,7 +312,11 @@ async def push_dashboard(cfg) -> None:
     except Exception as e:
         log.warning("Dashboard push skipped: %s", e)
         return
+    sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    sent = _load_state().setdefault("dashboard_sent", {})
     for target in _targets(cfg):
+        if not force and sent.get(target.url) == sha:
+            continue
         name = target.name or target.url
         url = target.url.rstrip("/") + "/api/sync/dashboard"
         try:
@@ -317,7 +326,10 @@ async def push_dashboard(cfg) -> None:
                     headers=_headers(target),
                     data={"site_id": cfg.site_id, "content": content},
                 )
-            if resp.status_code not in (200, 201):
+            if resp.status_code in (200, 201):
+                sent[target.url] = sha
+                _save_state()
+            else:
                 log.warning("Lighthouse '%s' dashboard push failed: HTTP %s", name, resp.status_code)
         except Exception as e:
             log.warning("Lighthouse '%s' dashboard push failed: %s", name, e)
@@ -434,8 +446,7 @@ async def sync_loop(get_cfg_fn, get_db_fn) -> None:
                     await provision.pull(cfg)
                     await pull_changes(cfg, await get_db_fn(), cfg.issues_dir)
                     await sync_docs(cfg)
-                    if first:
-                        await push_dashboard(cfg)
+                    await push_dashboard(cfg, force=first)
             first = False
             minutes = cfg.sync_interval_minutes
         except asyncio.CancelledError:
