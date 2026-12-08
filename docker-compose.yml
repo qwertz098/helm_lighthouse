@@ -16,7 +16,11 @@ services:
       HELM_MODE: lighthouse
       HELM_SITE_NAME: Lighthouse
       HELM_ADMIN_USER: admin
-      HELM_ADMIN_PASSWORD: Leuchtturm
+      HELM_ADMIN_PASSWORD: Leuchtturm      # replace: long and of your own
+      # Access link (optional): without the cookie handed out by opening
+      # https://<lighthouse>/?access=<token> once, the web UI answers 404. The Helms
+      # (/api/sync) do not need it. See README "Zugangslink und Login-Bremse".
+      # HELM_ACCESS_TOKEN: "change-me-long-random"
       SMTP_ENABLED: "true"
       SMTP_HOST: mail.gmx.net
       SMTP_PORT: "587"

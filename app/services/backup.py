@@ -177,6 +177,9 @@ def manifest(path: Path) -> dict:
     """The manifest of a backup ZIP; ValueError if it is not one."""
     try:
         with zipfile.ZipFile(path) as zf:
+            # a backup sent by a Helm is not trusted: never unpack a huge "manifest"
+            if zf.getinfo("manifest.json").file_size > 1024 * 1024:
+                raise ValueError("manifest too large")
             m = json.loads(zf.read("manifest.json"))
     except (zipfile.BadZipFile, KeyError, ValueError, OSError) as e:
         raise ValueError(f"not a backup: {e}") from None

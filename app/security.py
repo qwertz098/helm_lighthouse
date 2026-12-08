@@ -4,12 +4,15 @@ One plain ASGI middleware (RequestGuard) does all three before the request reach
 a route, so nothing of the body is read or stored for a request that is refused.
 """
 import base64
+import hashlib
+import ipaddress
 import secrets
-from urllib.parse import urlsplit
+import time
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from .web import HTTPException, Request, UploadFile
 from starlette.datastructures import Headers
-from starlette.responses import PlainTextResponse, Response
+from starlette.responses import PlainTextResponse, RedirectResponse, Response
 
 from .config import get_config
 
@@ -76,6 +79,107 @@ def _login_ok(cfg, headers: Headers) -> bool:
     return secrets.compare_digest(password.encode(), cfg.admin_password.encode()) and user_ok
 
 
+# ── Failed logins ─────────────────────────────────────────────────────────────
+# Per client address: FREE_TRIES wrong passwords cost nothing, each further one
+# locks the address out for a time that doubles (30 s … 15 min). While locked out
+# even the right password is refused, or guessing would simply go on.
+FREE_TRIES = 5
+LOCK_SECONDS, LOCK_MAX = 30, 900
+FORGET_SECONDS = 3600
+_failed: dict[str, list] = {}        # address -> [failures, locked until, last failure]
+
+
+def client_address(scope, headers: Headers) -> str:
+    """Whose request this is. Behind a reverse proxy (the peer is a private or
+    loopback address) that is the last entry of X-Forwarded-For - the one the
+    proxy itself wrote; a peer from the internet is taken as it is, whatever
+    headers it sends."""
+    peer = (scope.get("client") or ("", 0))[0] or ""
+    forwarded = headers.get("x-forwarded-for", "").split(",")[-1].strip()
+    if forwarded:
+        try:
+            ip = ipaddress.ip_address(peer)
+            if ip.is_private or ip.is_loopback:
+                return forwarded[:64]
+        except ValueError:
+            pass
+    return peer
+
+
+def locked_for(address: str, now: float | None = None) -> int:
+    """Seconds this address still has to wait, 0 if it may try."""
+    entry = _failed.get(address)
+    now = time.monotonic() if now is None else now
+    return max(0, int(entry[1] - now + 0.999)) if entry else 0
+
+
+def login_failed(address: str, now: float | None = None) -> None:
+    now = time.monotonic() if now is None else now
+    if len(_failed) > 10_000:                      # forget the quiet ones
+        for k in [k for k, v in _failed.items() if now - v[2] > FORGET_SECONDS]:
+            del _failed[k]
+        if len(_failed) > 10_000:
+            _failed.clear()
+    entry = _failed.setdefault(address, [0, 0.0, now])
+    if now - entry[2] > FORGET_SECONDS:
+        entry[0] = 0
+    entry[0] += 1
+    entry[2] = now
+    if entry[0] > FREE_TRIES:
+        entry[1] = now + min(LOCK_MAX, LOCK_SECONDS * 2 ** (entry[0] - FREE_TRIES - 1))
+
+
+def login_succeeded(address: str) -> None:
+    _failed.pop(address, None)
+
+
+# ── Access link ───────────────────────────────────────────────────────────────
+# With `access_token` set the web UI answers 404 to everybody who does not carry
+# the access cookie: not even the login prompt shows that something runs here.
+# The cookie is handed out once, by opening any page with ?access=<token>.
+ACCESS_PARAM, ACCESS_COOKIE = "access", "helm_access"
+ACCESS_DAYS = 90
+
+
+def _access_cookie_value(token: str) -> str:
+    return hashlib.sha256(("helm-access:" + token).encode()).hexdigest()
+
+
+def _cookie(headers: Headers, name: str) -> str:
+    for part in headers.get("cookie", "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == name:
+            return v
+    return ""
+
+
+def _access(cfg, scope, path: str, headers: Headers) -> Response | None:
+    """None: the visitor has the access cookie. Otherwise the answer: the cookie
+    and a redirect to the same address without the token, or 404."""
+    wanted = _access_cookie_value(cfg.access_token)
+    if secrets.compare_digest(_cookie(headers, ACCESS_COOKIE).encode(), wanted.encode()):
+        return None
+    query = parse_qsl(scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True)
+    given = [v for k, v in query if k == ACCESS_PARAM]
+    address = client_address(scope, headers)
+    if given:
+        if wait := locked_for(address):
+            return PlainTextResponse("Not Found", status_code=404, headers={"Retry-After": str(wait)})
+        if secrets.compare_digest(given[-1].encode(), cfg.access_token.encode()):
+            login_succeeded(address)
+            rest = urlencode([(k, v) for k, v in query if k != ACCESS_PARAM])
+            secure = "https" in (headers.get("x-forwarded-proto", "").split(",")[0].strip().lower(),
+                                 scope.get("scheme", ""))
+            response = RedirectResponse(path + ("?" + rest if rest else ""), status_code=303)
+            response.set_cookie(ACCESS_COOKIE, wanted, max_age=ACCESS_DAYS * 86400, path="/",
+                                httponly=True, secure=secure, samesite="lax")
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            return response
+        login_failed(address)
+    return PlainTextResponse("Not Found", status_code=404)
+
+
 def _own_page(cfg, headers: Headers) -> bool:
     """Cross-site request forgery guard for changing requests.
 
@@ -105,14 +209,15 @@ def _own_page(cfg, headers: Headers) -> bool:
     return site == ""
 
 
-async def _refuse(cfg, method: str, path: str, headers: Headers) -> Response | None:
+async def _refuse(cfg, method: str, path: str, headers: Headers, scope=None) -> Response | None:
     """The answer for a request that must not go on, or None."""
     limit = limit_for(path)
     length = headers.get("content-length", "")
     if length.isdigit() and int(length) > limit + MB:      # + form overhead
         return PlainTextResponse(f"Request is larger than {limit // MB} MB", status_code=413)
 
-    if path.startswith(SYNC_PREFIX):
+    scope = scope or {}
+    if path == SYNC_PREFIX or path.startswith(SYNC_PREFIX + "/"):
         # the token is looked at before the body: without one, nothing is received
         if method not in _SAFE_METHODS and cfg.mode == "lighthouse":
             from .routers.sync import token_known
@@ -120,9 +225,20 @@ async def _refuse(cfg, method: str, path: str, headers: Headers) -> Response | N
                 return PlainTextResponse("Unknown or missing token", status_code=401)
         return None
 
-    if cfg.admin_user and cfg.admin_password and not _login_ok(cfg, headers):
-        return Response("Unauthorized", status_code=401,
-                        headers={"WWW-Authenticate": f'Basic realm="{cfg.site_name}"'})
+    if cfg.access_token and (answer := _access(cfg, scope, path, headers)) is not None:
+        return answer
+
+    if cfg.admin_user and cfg.admin_password:
+        address = client_address(scope, headers)
+        if wait := locked_for(address):
+            return PlainTextResponse(f"Too many failed logins. Try again in {wait} s.",
+                                     status_code=429, headers={"Retry-After": str(wait)})
+        if not _login_ok(cfg, headers):
+            if headers.get("authorization", ""):       # a wrong try, not the first visit
+                login_failed(address)
+            return Response("Unauthorized", status_code=401,
+                            headers={"WWW-Authenticate": f'Basic realm="{cfg.site_name}"'})
+        login_succeeded(address)
 
     if method not in _SAFE_METHODS and cfg.csrf_check and not _own_page(cfg, headers):
         return PlainTextResponse(
@@ -154,7 +270,7 @@ class RequestGuard:
             return
 
         method = scope["method"]
-        refusal = await _refuse(cfg, method, scope.get("path", ""), Headers(scope=scope))
+        refusal = await _refuse(cfg, method, scope.get("path", ""), Headers(scope=scope), scope)
         if refusal is not None:
             await refusal(scope, receive, send)
             return

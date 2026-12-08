@@ -117,6 +117,9 @@ class Config:
     # Web UI basic auth (empty = disabled)
     admin_user: str = ""
     admin_password: str = ""
+    # Access link for the web UI (empty = off): without the cookie handed out by
+    # opening /?access=<token> once, every page answers 404. Not for /api/sync.
+    access_token: str = ""
     # Largest accepted upload (document, attachment, synced issue) in MB
     max_upload_mb: int = 200
     # Largest backup accepted (restore upload, backup sent by a Helm) in MB
@@ -244,6 +247,7 @@ def load_config(path: str | None = None, keep_paths: bool = False) -> "Config":
     if v := env.get("HELM_MODE"):        data["mode"] = v
     if v := env.get("HELM_ADMIN_USER"):  data["admin_user"] = v
     if v := env.get("HELM_ADMIN_PASSWORD"): data["admin_password"] = v
+    if v := env.get("HELM_ACCESS_TOKEN"): data["access_token"] = v
     if v := env.get("HELM_DISABLE_NOTIFICATIONS"): data["disable_notifications"] = v.lower() in ("1", "true", "yes")
 
     # SMTP
