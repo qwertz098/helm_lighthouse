@@ -6,6 +6,22 @@ unter **Achtung beim Update**.
 
 ## [Unreleased]
 
+### Neu
+- Lighthouse: Seite **Overview** (Startseite) über alle Helms – Summen, eine Kachel je Helm
+  mit online/zuletzt gesehen, Version und Zählern, fällige und zuletzt geänderte Einträge.
+- Lighthouse: Die Issue-Liste zeigt in jeder Zeile den Helm, von dem das Issue stammt.
+- Settings zeigen neben der Version, mit welchen Versionen der Gegenseite sie
+  zusammenarbeitet (mindestens / empfohlen). Ein Helm meldet seine Version an die Lighthouse.
+
+### Behoben
+- Ein Helm schickt einer neu eingetragenen Lighthouse (oder nach neuem Token) seinen ganzen
+  Bestand: alle Issues und Reports, die archivierten ins Archiv der Lighthouse. Bisher kamen
+  nur Issues an, die nach dem Verbinden gespeichert wurden.
+
+### Achtung beim Update
+- Die archivierte Historie geht nur an eine Lighthouse ab dieser Version; eine ältere
+  bekommt sie, sobald sie aktualisiert ist. Alles andere funktioniert auch gemischt.
+
 ## [0.1.0] – 2026-12-07
 
 Erste Version mit Versionsnummer. Enthält den bisherigen Stand von Helm und Lighthouse:

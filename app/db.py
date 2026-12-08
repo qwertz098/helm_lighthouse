@@ -64,6 +64,7 @@ async def _init_schema(db: aiosqlite.Connection):
     for col, defval in [
         ("read_only", "INTEGER NOT NULL DEFAULT 0"),
         ("site_id",   "TEXT NOT NULL DEFAULT ''"),
+        ("release",   "TEXT NOT NULL DEFAULT ''"),
     ]:
         try:
             await db.execute(f"ALTER TABLE sync_instances ADD COLUMN {col} {defval}")

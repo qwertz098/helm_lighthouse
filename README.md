@@ -202,6 +202,11 @@ Docker-Images auf `ghcr.io/qwertz098/helm_lighthouse`:
 
 Für den Betrieb eine Version festlegen (`…:0.1.0`) statt `latest`.
 
+Helm und Lighthouse dürfen verschiedene Versionen haben. Neben der Version steht unter
+**Settings**, mit welchen Versionen der Gegenseite der Sync funktioniert (*≥ mindestens*)
+und ab welcher alles Neue läuft (*empfohlen*); die Lighthouse zeigt unter **Overview** die
+Version jedes Helms und ob ein Update empfohlen ist. Festgelegt in `app/compat.py`.
+
 Neue Version veröffentlichen:
 
 1. In `CHANGELOG.md` die Einträge unter *Unreleased* in einen Abschnitt mit der neuen

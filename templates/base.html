@@ -21,7 +21,9 @@
     <span class="nav-current" id="navCurrent"></span>
     <button type="button" class="nav-toggle" aria-label="Menu" aria-expanded="false">&#9776;</button>
     <div class="navbar-links">
-      {% if _mode != 'lighthouse' %}{# Lighthouse has no dashboard router #}
+      {% if _mode == 'lighthouse' %}{# Lighthouse has no dashboard router, but one page over all Helms #}
+      <a href="/overview" class="nav-link {% if active == 'overview' %}active{% endif %}">Overview</a>
+      {% else %}
       <a href="/dashboard" class="nav-link {% if active == 'dashboard' %}active{% endif %}">Dashboard</a>
       {% endif %}
       <a href="/issues" class="nav-link {% if active == 'issues' %}active{% endif %}">Issues</a>

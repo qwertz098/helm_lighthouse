@@ -466,3 +466,30 @@ img, video, canvas { max-width: 100%; }
 .plantdoc-bar a { margin-left: auto; }
 .plantdoc-date { color: var(--muted); }
 .plantdoc-frame { flex: 1; width: 100%; border: 0; background: #fff; }
+
+/* Lighthouse: Helm of an issue, and the overview */
+.site-chip { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; background: var(--accent-soft); color: var(--accent-h); }
+.ov-muted { color: var(--muted); font-size: 13px; }
+.ov-small { font-size: 12px; }
+.ov-bad-text { color: var(--bad); }
+.ov-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.ov-stat { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.ov-stat:hover { border-color: var(--accent); }
+.ov-num { font-size: 28px; font-weight: 700; line-height: 1.1; }
+.ov-label { font-size: 12px; color: var(--muted); }
+.ov-bad .ov-num { color: var(--bad); }
+.ov-sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.ov-site { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; color: var(--text); text-decoration: none; }
+.ov-site:hover { border-color: var(--accent); }
+.ov-site-head { display: flex; align-items: center; gap: 8px; }
+.ov-seen { margin-left: auto; font-size: 12px; }
+.ov-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; opacity: .5; }
+.ov-dot-on { background: var(--ok); opacity: 1; }
+.ov-dot-own { background: var(--accent); opacity: 1; }
+.ov-site-nums { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.ov-site-nums b { color: var(--text); font-size: 15px; }
+.ov-site-nums .ov-bad-text b { color: var(--bad); }
+.ov-release { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.ov-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+.ov-lists .card-header { display: flex; justify-content: space-between; align-items: center; }
+.issue-row.ov-row { grid-template-columns: 1fr auto; }

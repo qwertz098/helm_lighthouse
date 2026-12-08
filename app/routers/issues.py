@@ -90,11 +90,14 @@ async def list_issues(
     # Collect sites for the filter dropdown (only relevant in lighthouse mode)
     cfg = get_config()
     sites: list[dict] = []
+    site_names: dict[str, str] = {}      # origin_site -> Helm, shown on every row
     if cfg.mode == "lighthouse":
         async with db.execute(
-            "SELECT site_name, site_id FROM sync_instances WHERE revoked = 0 ORDER BY site_name"
+            "SELECT site_name, site_id, revoked FROM sync_instances ORDER BY site_name"
         ) as cur:
-            sites = [{"name": r[0], "id": r[1]} for r in await cur.fetchall()]
+            rows = await cur.fetchall()
+        sites = [{"name": r[0], "id": r[1]} for r in rows if not r[2]]
+        site_names = {r[1]: r[0] for r in rows if r[1]}
 
     from ..services.report_store import load_templates as _load_tpl
     report_templates = _load_tpl(cfg.report_templates_file)
@@ -103,6 +106,8 @@ async def list_issues(
         "issues": issues,
         "today": date.today().isoformat(),
         "sites": sites,
+        "site_names": site_names,
+        "lighthouse": cfg.mode == "lighthouse",
         "report_templates": report_templates,
         "filters": {
             "status": status,

@@ -63,7 +63,7 @@ root_router = Router()
 
 @root_router.get("/")
 async def root():
-    return RedirectResponse("/issues" if _is_lighthouse else "/dashboard")
+    return RedirectResponse("/overview" if _is_lighthouse else "/dashboard")
 
 
 routes = [Mount("/static", CachedStaticFiles(directory="static"), name="static"),
@@ -80,8 +80,8 @@ if not _is_lighthouse:
         return JSONResponse({"detail": str(exc)}, status_code=409)
     exception_handlers[DashboardBroken] = _dashboard_broken
 else:
-    from .routers import sync as _sync
-    routes += _sync.router.routes
+    from .routers import overview as _overview, sync as _sync
+    routes += _sync.router.routes + _overview.router.routes
 
 # the first middleware is the outermost: compression, then size / login / origin
 app = Starlette(routes=routes, lifespan=lifespan, exception_handlers=exception_handlers,

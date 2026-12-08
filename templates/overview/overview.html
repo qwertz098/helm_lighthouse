@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% set active = "overview" %}
+{% block title %}Overview — Lighthouse{% endblock %}
+
+{% block content %}
+{% set status_labels = {'open': 'Open', 'in_progress': 'In Progress', 'closed': 'Closed'} %}
+{% set priority_labels = {'low': 'Low', 'medium': 'Medium', 'high': 'High', 'critical': 'Critical'} %}
+<div class="flex items-center justify-between" style="margin-bottom:20px">
+  <h1 class="page-title">Overview</h1>
+  <span class="ov-muted">{{ totals.online }} of {{ totals.helms }} Helm{{ '' if totals.helms == 1 else 's' }} online</span>
+</div>
+
+<div class="ov-totals">
+  <a class="ov-stat" href="/issues?status=open"><span class="ov-num">{{ totals.open }}</span><span class="ov-label">Open</span></a>
+  <a class="ov-stat {% if totals.overdue %}ov-bad{% endif %}" href="/issues?due_to={{ today }}&sort=due&order=asc"><span class="ov-num">{{ totals.overdue }}</span><span class="ov-label">Overdue</span></a>
+  <a class="ov-stat {% if totals.critical %}ov-bad{% endif %}" href="/issues?priority=critical"><span class="ov-num">{{ totals.critical }}</span><span class="ov-label">Critical</span></a>
+  <a class="ov-stat" href="/issues?type=report"><span class="ov-num">{{ totals.reports }}</span><span class="ov-label">Reports, 30 days</span></a>
+</div>
+
+<h2 class="section-title">Helms</h2>
+{% if sites %}
+<div class="ov-sites">
+  {% for s in sites %}
+  <a class="card ov-site" href="{{ '/issues' if s.own else '/issues?site=' ~ (s.id | urlencode) }}">
+    <div class="ov-site-head">
+      {% if s.own %}<span class="ov-dot ov-dot-own"></span>{% elif s.former %}<span class="ov-dot"></span>{% else %}<span class="ov-dot {% if s.online %}ov-dot-on{% endif %}"></span>{% endif %}
+      <strong>{{ s.name }}</strong>
+      <span class="ov-muted ov-seen">
+        {% if s.own %}issues made here{% elif s.former %}token revoked{% elif not s.connected %}not connected yet{% else %}{{ 'online, ' if s.online else '' }}seen {{ s.seen }}{% endif %}
+      </span>
+    </div>
+    <div class="ov-site-nums">
+      <span><b>{{ s.open or 0 }}</b> open</span>
+      <span class="{% if s.overdue %}ov-bad-text{% endif %}"><b>{{ s.overdue or 0 }}</b> overdue</span>
+      <span class="{% if s.critical %}ov-bad-text{% endif %}"><b>{{ s.critical or 0 }}</b> critical</span>
+      <span><b>{{ s.reports or 0 }}</b> reports</span>
+    </div>
+    <div class="ov-muted ov-small">{{ s.total or 0 }} in total{% if s.last_change %} · last change {{ s.last_change[:10] }}{% endif %}{% if s.read_only %} · read only{% endif %}</div>
+    {% if not s.own and not s.former and s.connected %}
+    <div class="ov-small ov-release">
+      {% if s.release %}Helm {{ s.release }}{% else %}Helm older than 0.2.0{% endif %}
+      {% if s.unsupported %}<span class="badge badge-critical" title="Older than the oldest Helm this Lighthouse works with">not supported</span>
+      {% elif s.update_recommended or not s.release %}<span class="badge badge-high" title="Works; new things need Helm {{ recommended_helm }} or newer">update recommended</span>{% endif %}
+    </div>
+    {% endif %}
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty-state"><strong>No Helm connected yet</strong>
+  <p>Register one under <a href="/settings#lighthouse">Settings</a> and enter its token on the Helm.</p></div>
+{% endif %}
+
+<div class="ov-lists">
+  <div class="card">
+    <div class="card-header"><strong>Due within 7 days</strong>
+      <a class="ov-muted ov-small" href="/issues?status=open&sort=due&order=asc">all</a></div>
+    {% if due %}
+    <div class="issue-list">
+      {% for i in due %}
+      <div class="issue-row ov-row">
+        <div>
+          <div class="issue-title"><a href="/issues/{{ i.id }}">{{ i.title or '(No title)' }}</a></div>
+          <div class="issue-meta"><span class="site-chip">{{ i.site_name }}</span>
+            <span style="color:{% if i.due < today %}var(--bad){% else %}var(--muted){% endif %}">{% if i.due < today %}overdue since{% else %}due{% endif %} {{ i.due }}</span></div>
+        </div>
+        <span class="badge badge-{{ i.priority }}">{{ priority_labels.get(i.priority, i.priority) }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}<div class="card-body ov-muted">Nothing due.</div>{% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-header"><strong>Latest changes</strong>
+      <a class="ov-muted ov-small" href="/issues">all</a></div>
+    {% if recent %}
+    <div class="issue-list">
+      {% for i in recent %}
+      <div class="issue-row ov-row">
+        <div>
+          <div class="issue-title"><a href="/issues/{{ i.id }}">{{ i.title or '(No title)' }}</a>
+            {% if i.type == 'report' %}<span class="badge" style="background:var(--dyn);color:var(--on-accent);font-size:0.7rem;margin-left:4px">Report</span>{% endif %}
+            {% if i.signed_at %}<span title="Signed" style="margin-left:4px">🔒</span>{% endif %}</div>
+          <div class="issue-meta"><span class="site-chip">{{ i.site_name }}</span><span>{{ i.modified[:16] | replace('T', ' ') }}</span></div>
+        </div>
+        <span class="badge badge-{{ i.status }}">{{ status_labels.get(i.status, i.status) }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}<div class="card-body ov-muted">No issues yet.</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

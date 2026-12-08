@@ -12,6 +12,7 @@
         {% if issue.signed_at %}<span title="Signed {{ issue.signed_at[:10] }}" style="margin-left:4px">🔒</span>{% endif %}
       </div>
       <div class="issue-meta">
+        {% if lighthouse %}<span class="site-chip" title="Helm instance">{{ site_names.get(issue.origin_site, issue.origin_site) if issue.origin_site else 'Lighthouse' }}</span>{% endif %}
         <span>Created: {{ issue.created[:10] }}</span>
         <span>Modified: {{ issue.modified[:10] }}</span>
         {% if issue.due %}<span style="color:{% if issue.due < today %}var(--bad){% else %}var(--muted){% endif %}">Due: {{ issue.due }}</span>{% endif %}
