@@ -153,12 +153,13 @@ blocks:
       (3) Should a provision be invalid, the remainder of the agreement remains valid.
 
   - id: language
-    rev: 1
+    rev: 2
     title: Language versions
     bilingual_only: true
     text: |
-      This agreement is drawn up in two languages. In the event of discrepancies, the {prevailing}
-      version prevails.
+      This agreement is drawn up in two languages. The leading language is {prevailing}; it is set
+      in the left-hand column and is authoritative. In the event of discrepancies between the
+      versions, the {prevailing} version prevails.
 
   - id: closing
     rev: 1

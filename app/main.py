@@ -9,7 +9,7 @@ from starlette.routing import Mount
 from .assets import CachedStaticFiles, CompressMiddleware
 from .config import load_config, get_config
 from .db import get_db, close_db
-from .routers import contract, issues, docs, plantdoc, settings
+from .routers import backup, contract, issues, docs, plantdoc, settings
 from .services.issue_index import sync_index
 from .services.notifier import start_scheduler
 
@@ -31,6 +31,9 @@ async def lifespan(app: Starlette):
     from .services.lighthouse_client import sync_loop
     sync_task = asyncio.create_task(sync_loop(get_config, get_db))
 
+    from .services.backup import backup_loop
+    backup_task = asyncio.create_task(backup_loop(get_config))
+
     scheduler = None
     if not cfg.disable_notifications:
         scheduler = start_scheduler(get_db, get_config)
@@ -38,6 +41,7 @@ async def lifespan(app: Starlette):
     yield
 
     sync_task.cancel()
+    backup_task.cancel()
     if scheduler:
         scheduler.cancel()
     await close_db()
@@ -68,7 +72,7 @@ async def root():
 
 routes = [Mount("/static", CachedStaticFiles(directory="static"), name="static"),
           *root_router.routes, *issues.router.routes, *docs.router.routes, *plantdoc.router.routes,
-          *settings.router.routes, *contract.router.routes]
+          *settings.router.routes, *contract.router.routes, *backup.router.routes]
 exception_handlers = {HTTPException: error_response}
 
 if not _is_lighthouse:

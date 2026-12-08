@@ -547,3 +547,6 @@ img, video, canvas { max-width: 100%; }
 .ct-svc-lang { display: grid; grid-template-columns: 110px 1fr 2fr; gap: 8px; align-items: center; }
 .ct-lang { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); letter-spacing: .05em; text-align: right; padding-right: 6px; }
 @media (max-width: 760px) { .ct-svc-top, .ct-svc-lang { grid-template-columns: 1fr; } .ct-lang { text-align: left; } }
+.bk-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bk-actions { white-space: nowrap; text-align: right; }
+.bk-actions .btn { margin-left: 4px; }

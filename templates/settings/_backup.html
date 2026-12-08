@@ -1,0 +1,97 @@
+{# Settings › Backup (loaded into #backup-card) #}
+{% macro size(n) %}{{ '%.1f' % (n / 1048576) }} MB{% endmacro %}
+{% set reasons = {'manual': 'by hand', 'auto': 'daily', 'before-restore': 'before restore', 'upload': 'uploaded'} %}
+<div class="card-header"><strong>Backup &amp; restore</strong></div>
+<div class="card-body" style="display:flex;flex-direction:column;gap:14px">
+  <div class="ct-muted" style="word-break:break-all">Kept in <code>{{ folder }}</code> (<code>backup_dir</code>). Contains issues, reports, contracts, settings, database{% if cfg.backup.include_docs %} and Files{% endif %}.</div>
+  {% if message %}<div class="badge badge-ok" style="align-self:flex-start;white-space:normal">{{ message }}</div>{% endif %}
+  {% if error %}<div class="badge badge-error" style="align-self:flex-start;white-space:normal">{{ error }}</div>{% endif %}
+
+  <form hx-post="/settings/backup/config" hx-target="#backup-card" class="bk-row">
+    <label class="ct-check"><input type="checkbox" name="enabled" {% if cfg.backup.enabled %}checked{% endif %}> Daily backup at</label>
+    <input class="form-control" type="number" name="hour" min="0" max="23" value="{{ cfg.backup.hour }}" style="width:70px"> h,
+    <span>keep</span><input class="form-control" type="number" name="keep" min="1" max="365" value="{{ cfg.backup.keep }}" style="width:70px">
+    <label class="ct-check"><input type="checkbox" name="include_docs" {% if cfg.backup.include_docs %}checked{% endif %}> incl. Files</label>
+    {% if not lighthouse %}<label class="ct-check" title="Each daily backup also goes to the Lighthouse(s), which keep the last {{ cfg.backup.keep }} per Helm"><input type="checkbox" name="to_lighthouse" {% if cfg.backup.to_lighthouse %}checked{% endif %}> send to Lighthouse</label>{% endif %}
+    {% if not lighthouse %}
+    <span style="flex-basis:100%;height:0"></span>
+    <label class="ct-check" title="Its configuration (servers, tags, InfluxDB targets, alerts, charts …) goes into each backup and is restored with it. Measured data stay in the InfluxDB."><input type="checkbox" name="opc2influx" {% if cfg.backup.opc2influx %}checked{% endif %}> incl. OPC2Influx configuration from</label>
+    <input class="form-control" name="opc2influx_url" value="{{ cfg.backup.opc2influx_url }}" placeholder="{{ opc2influx_default }} (same host)" style="min-width:260px;flex:1">
+    {% endif %}
+    <button class="btn btn-secondary btn-sm">Save</button>
+  </form>
+
+  <div class="bk-row">
+    <button class="btn btn-primary btn-sm" hx-post="/settings/backup/create" hx-target="#backup-card"
+            hx-indicator="#bk-busy">Back up now (on the server)</button>
+    <form method="post" action="/settings/backup/download-new" style="display:inline">
+      <button class="btn btn-secondary btn-sm">Back up and download</button>
+    </form>
+    {% if not lighthouse %}
+    <button class="btn btn-secondary btn-sm" hx-post="/settings/backup/create" hx-vals='{"send": "1"}'
+            hx-target="#backup-card" hx-indicator="#bk-busy">Back up and send to Lighthouse</button>
+    {% endif %}
+    <span id="bk-busy" class="htmx-indicator ct-muted">working…</span>
+  </div>
+
+  <table class="ct-table">
+    <thead><tr><th>Backup</th><th>Made</th><th>Size</th><th></th></tr></thead>
+    <tbody>
+    {% for b in items %}
+      <tr>
+        <td><code style="font-size:0.78rem">{{ b.name }}</code><br><span class="ct-muted">{{ reasons.get(b.reason, b.reason) }} · {{ b.site_name }} · {{ b.release }}{% if not b.include_docs %} · without Files{% endif %}{% if b.opc2influx %} · with OPC2Influx{% elif b.opc2influx == false %} · <span title="{{ b.opc2influx_error }}">OPC2Influx not reached</span>{% endif %}</span></td>
+        <td>{{ b.created[:16] | replace('T', ' ') }}</td>
+        <td>{{ size(b.size) }}</td>
+        <td class="bk-actions">
+          <a class="btn btn-secondary btn-sm" href="/settings/backup/file/{{ b.name }}">Download</a>
+          {% if b.mode == cfg.mode %}
+          <button class="btn btn-secondary btn-sm" hx-post="/settings/backup/file/{{ b.name }}/restore" hx-target="#backup-card"
+                  hx-indicator="#bk-busy"
+                  hx-confirm="Restore {{ b.name }}? All issues, reports, contracts{% if b.include_docs %}, Files{% endif %} and settings are replaced by the state of {{ b.created[:16] | replace('T', ' ') }}. A backup of the current state is made first.">Restore</button>
+          {% endif %}
+          <button class="btn btn-danger btn-sm" hx-delete="/settings/backup/file/{{ b.name }}" hx-target="#backup-card"
+                  hx-confirm="Delete {{ b.name }}?">Delete</button>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="ct-muted">No backups yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <form hx-post="/settings/backup/upload" hx-encoding="multipart/form-data" hx-target="#backup-card" class="bk-row"
+        hx-indicator="#bk-busy">
+    <span class="ct-muted">Restore from a file:</span>
+    <input class="form-control" type="file" name="file" accept=".zip" style="max-width:320px">
+    <button class="btn btn-secondary btn-sm">Upload</button>
+    <span class="ct-muted">then “Restore” in the list</span>
+  </form>
+
+  {% if lighthouse %}
+  <div>
+    <strong>Backups of the Helms</strong>
+    <span class="ct-muted">— sent by the Helms; download one and upload it on the Helm to restore it</span>
+    {% for h in helms %}
+    <details style="margin-top:8px" {% if loop.first %}open{% endif %}>
+      <summary><span class="site-chip">{{ h.name }}</span> {{ h.backups | length }} backup{{ '' if h.backups | length == 1 else 's' }}, latest {{ h.backups[0].created[:16] | replace('T', ' ') }}</summary>
+      <table class="ct-table">
+        {% for b in h.backups %}
+        <tr>
+          <td><code style="font-size:0.78rem">{{ b.name }}</code></td>
+          <td>{{ b.created[:16] | replace('T', ' ') }}</td>
+          <td>{{ size(b.size) }}</td>
+          <td class="bk-actions">
+            <a class="btn btn-secondary btn-sm" href="/settings/backup/file/{{ b.name }}?site={{ h.site_id }}">Download</a>
+            <button class="btn btn-danger btn-sm" hx-delete="/settings/backup/file/{{ b.name }}?site={{ h.site_id }}"
+                    hx-target="#backup-card" hx-confirm="Delete {{ b.name }}?">Delete</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </table>
+    </details>
+    {% else %}
+    <p class="ct-muted">No Helm has sent a backup yet (Helm: Settings › Backup › send to Lighthouse).</p>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>

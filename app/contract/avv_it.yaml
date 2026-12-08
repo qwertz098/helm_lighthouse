@@ -157,12 +157,13 @@ blocks:
       (3) Qualora una disposizione fosse invalida, l'accordo resta valido per il resto.
 
   - id: language
-    rev: 1
+    rev: 2
     title: Versioni linguistiche
     bilingual_only: true
     text: |
-      Il presente accordo è redatto in due lingue. In caso di divergenze prevale la versione in
-      {prevailing}.
+      Il presente accordo è redatto in due lingue. La lingua principale è {prevailing}: è riportata
+      nella colonna di sinistra ed è quella vincolante. In caso di divergenze tra le versioni
+      prevale la versione in {prevailing}.
 
   - id: closing
     rev: 1

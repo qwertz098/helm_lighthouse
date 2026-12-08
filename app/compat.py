@@ -20,7 +20,7 @@ MIN_LIGHTHOUSE = "0.1.0"
 RECOMMENDED_LIGHTHOUSE = "0.2.0"    # takes the archived history (older ones are not sent it)
 
 # Things the other side asks for before using them (GET /api/sync/version).
-FEATURES = ["archived-history"]
+FEATURES = ["archived-history", "backup", "docs-sync"]
 
 
 def _release() -> str:

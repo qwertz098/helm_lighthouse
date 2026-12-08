@@ -182,6 +182,10 @@ async def issue_detail(request: Request, issue_id: str):
             sites = [{"name": r[0], "id": r[1]} for r in await cur.fetchall()]
 
     signature_b64 = None
+    seal_check = None
+    if meta.get("signed_at"):
+        from ..services import report_seal
+        seal_check = report_seal.check(zip_path)
     if meta.get("type") == "report" and meta.get("signed_at"):
         import base64 as _b64
         sig = store.get_signature(zip_path)
@@ -198,6 +202,7 @@ async def issue_detail(request: Request, issue_id: str):
             "issue_id": issue_id,
             "sites": sites,
             "signature_b64": signature_b64,
+            "seal_check": seal_check,
         },
     )
 
@@ -385,6 +390,10 @@ async def sign_issue(request: Request, issue_id: str):
         raise HTTPException(400, "Signature must be a PNG image")
 
     meta["signed_at"] = store.now_iso()
+    # hash over what is signed (all files incl. the signature); printed in the PDF
+    from ..services import report_seal
+    files = {**store._read_files(zip_path), store.SIGNATURE_PATH: png_bytes}
+    meta["seal"] = {"hash": report_seal.content_hash(meta, body, files), "pdf": ""}
 
     # The PDF is built before anything is stored. If it fails the report is still
     # signed (the signature must not get lost), but the failure is logged and
@@ -404,7 +413,9 @@ async def sign_issue(request: Request, issue_id: str):
     if now_meta.get("modified") != meta.get("modified"):
         raise HTTPException(409, "The report was changed while it was being signed. Reload the page and sign again.")
 
-    # signature, signed_at and report.pdf in one write of the ZIP
+    meta["seal"] = report_seal.make(meta, body, files, pdf_bytes)
+
+    # signature, signed_at, seal and report.pdf in one write of the ZIP
     meta = store.sign(zip_path, meta, png_bytes, pdf_bytes)
     await _changed(meta, zip_path)
     return JSONResponse({"ok": True, "signed_at": meta["signed_at"], "pdf": pdf_bytes is not None})

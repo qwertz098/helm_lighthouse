@@ -119,6 +119,35 @@ synchronisiert.
 
 Die Vertragstexte sind eine Vorlage und vor der Verwendung rechtlich zu prüfen.
 
+## Backup und Wiederherstellung
+
+Settings › **Backup & restore**. Ein Backup ist ein ZIP mit Einstellungen, Datenbank (auf
+der Lighthouse auch die Tokens der Helms), allen Issues/Reports/Verträgen inkl. Archiv, der
+PlanQ-Doku und optional Files. Abgelegt in `backup_dir` (Standard: `backups` neben der
+Datenbank).
+
+- **Täglich** zur eingestellten Stunde; die letzten *keep* automatischen bleiben.
+- **Download**: „Back up and download“ oder jede Zeile der Liste.
+- **An die Lighthouse** (Helm): automatisch oder per Knopf; die Lighthouse behält je Helm
+  die letzten *keep* und bietet sie zum Download an.
+- **Wiederherstellen** aus der Liste oder nach Upload einer Datei (z. B. von der
+  Lighthouse auf einen neuen Helm). Vorher wird der aktuelle Stand gesichert
+  („before restore“). Die Datenpfade der Installation bleiben, Helm-Backups lassen sich nur
+  auf einem Helm einspielen. Grenze für Uploads: `max_backup_mb` (Standard 10000).
+- **OPC2Influx** (optional): Die Konfiguration von OPC2Influx (`GET /config/backup`) kommt
+  mit ins Backup und wird beim Wiederherstellen zurückgegeben (`POST /config/restore`).
+  Standard ist derselbe Host, Port 8000; in Docker braucht der Helm dafür
+  `extra_hosts: ["host.docker.internal:host-gateway"]` (in `docker-compose.yml` enthalten).
+  Die Messdaten in der InfluxDB sind nicht Teil des Backups.
+
+## Dateien je Helm auf der Lighthouse
+
+Settings › Lighthouse › Files: **Send** legt die Files des Helms im Ordner
+`Helms/<Name>` der Lighthouse ab, **Receive** übernimmt, was dort hineinkopiert wird.
+Abgeglichen wird in jeder Sync-Runde, mit Änderungen und Löschungen; ist nur eine Richtung
+an, bleibt die andere Seite eine Kopie. Von der Synchronisation gelöschte Dateien landen in
+`docs-deleted/<Datum>` neben den Daten. Ein Helm mit Nur-Lese-Token empfängt nichts.
+
 ## Datenformat Issues
 
 Issues werden als ZIP-Dateien gespeichert:

@@ -274,6 +274,8 @@ async def save_security(
 async def save_lighthouse(
     request: Request,
     disable_notifications: str = Form("off"),
+    docs_send: str = Form("off"),
+    docs_receive: str = Form("off"),
     lh_name: list[str] = Form(default=[]),
     lh_url: list[str] = Form(default=[]),
     lh_token: list[str] = Form(default=[]),
@@ -288,6 +290,8 @@ async def save_lighthouse(
         disable_notifications=(disable_notifications == "on"),
         lighthouses=lighthouses,
     )
+    if get_config().mode != "lighthouse":
+        data["docs_sync"] = {"send": docs_send == "on", "receive": docs_receive == "on"}
     # Remove legacy single-instance keys
     data.pop("lighthouse_url", None)
     data.pop("lighthouse_token", None)

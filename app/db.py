@@ -1,11 +1,24 @@
+import asyncio
 import aiosqlite
 from .config import get_config
 
 _db: aiosqlite.Connection | None = None
+_open = asyncio.Event()     # cleared while a backup is restored: the database file is replaced
+_open.set()
+
+
+def pause():
+    _open.clear()
+
+
+def resume():
+    _open.set()
 
 
 async def get_db() -> aiosqlite.Connection:
     global _db
+    if not _open.is_set():
+        await _open.wait()
     if _db is None:
         cfg = get_config()
         _db = await aiosqlite.connect(str(cfg.db_path))

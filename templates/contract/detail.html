@@ -75,7 +75,7 @@
 
     <details class="ct-blocks-edit">
       <summary>Texts of this contract</summary>
-      {% for b in c.blocks %}
+      {% for b in c.blocks if two or not b.bilingual_only %}
       <div class="{{ 'ct-cols' if two else '' }}">
         {% for lang in c.languages %}{% set t = b.texts.get(lang, {}) %}
         <div>

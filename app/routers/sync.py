@@ -295,3 +295,99 @@ async def receive_dashboard(
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(path, content)
     return {"status": "ok"}
+
+
+@router.post("/backup")
+async def receive_backup(request: Request, site: str = "", name: str = ""):
+    """A Helm sends a backup: kept under backup_dir/helms/<site id>/, the newest
+    `backup.keep` per Helm. Streamed to disk."""
+    from ..services import backup
+    db = await get_db()
+    instance = await _check_auth(request, db, provided_site_id=site)
+    site_id = instance["site_id"] or site
+    if not is_safe_id(site_id) or not backup.is_safe_name(name):
+        raise HTTPException(400, "Invalid site or name")
+    cfg = get_config()
+    folder = backup.helm_backup_dir(cfg, site_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f".{name}.part"
+    try:
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        m = backup.manifest(tmp)
+        if m.get("mode") == "lighthouse":
+            raise ValueError("a Lighthouse backup")
+        tmp.replace(folder / name)
+    except ValueError as e:
+        raise HTTPException(400, f"Not stored: {e}")
+    finally:
+        tmp.unlink(missing_ok=True)
+    backup.prune(folder, cfg.backup.keep, reasons=backup.REASONS)
+    return {"status": "ok", "name": name}
+
+
+# ── Files of a Helm: docs/Helms/<Helm>/ (services/docs_sync.py) ──────────────
+
+async def _helm_docs(request: Request, site: str) -> tuple[dict, Path]:
+    from ..services import docs_sync
+    instance = await _check_auth(request, await get_db(), provided_site_id=site)
+    folder = Path(get_config().docs_dir) / docs_sync.HELMS_FOLDER / docs_sync.helm_folder_name(
+        instance["site_name"], instance["site_id"] or site)
+    return instance, folder
+
+
+def _rel(path: str) -> str:
+    from ..services import docs_sync
+    try:
+        return docs_sync.safe_rel(path)
+    except ValueError:
+        raise HTTPException(400, "Invalid path")
+
+
+@router.get("/docs")
+async def helm_docs_list(request: Request, site: str = ""):
+    from ..services import docs_sync
+    import asyncio as _asyncio
+    instance, folder = await _helm_docs(request, site)
+    files = await _asyncio.to_thread(docs_sync.manifest, folder)
+    return {"read_only": bool(instance.get("read_only")), "files": files}
+
+
+@router.get("/docs/file")
+async def helm_docs_get(request: Request, site: str = "", path: str = ""):
+    instance, folder = await _helm_docs(request, site)
+    if instance.get("read_only"):
+        raise HTTPException(403, "Read-only Helm")
+    p = folder / _rel(path)
+    if not p.is_file():
+        raise HTTPException(404)
+    return FileResponse(p)
+
+
+@router.put("/docs/file")
+async def helm_docs_put(request: Request, site: str = "", path: str = "", mtime: str = ""):
+    from ..services import docs_sync
+    _, folder = await _helm_docs(request, site)
+    rel = _rel(path)
+    tmp = docs_sync.part_file(folder, rel)
+    try:
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                f.write(chunk)
+        try:
+            when = float(mtime) if mtime else None
+        except ValueError:
+            when = None
+        docs_sync.finish_file(folder, rel, when)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {"status": "ok"}
+
+
+@router.delete("/docs/file")
+async def helm_docs_delete(request: Request, site: str = "", path: str = ""):
+    from ..services import docs_sync
+    _, folder = await _helm_docs(request, site)
+    docs_sync.trash(folder, _rel(path), docs_sync.trash_root(get_config()))
+    return {"status": "ok"}

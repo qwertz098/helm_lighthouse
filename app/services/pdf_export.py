@@ -237,6 +237,11 @@ def build_issue_pdf(meta: dict, body: str, signature_png: bytes | None, site_nam
             pdf.set_font("helvetica", "", 8)
             pdf.set_text_color(120)
             pdf.cell(0, 5, "Signature")
+        if (meta.get("seal") or {}).get("hash"):
+            pdf.ln(2)
+            pdf.set_font("courier", "", 7)
+            pdf.set_text_color(110)
+            pdf.multi_cell(0, 3.5, _s(f"Signed content: {meta['seal']['hash']}"), new_x="LMARGIN", new_y="NEXT")
 
     out = pdf.output()
     return bytes(out)

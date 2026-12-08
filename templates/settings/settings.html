@@ -9,7 +9,6 @@
     <span style="font-size:12px;color:var(--muted)" title="Release this instance is running, and the versions of the other side of the sync it works with">Version {{ app_release }} ·
       {% if app_mode() == 'lighthouse' %}Helm ≥ {{ compat.MIN_HELM }}, recommended ≥ {{ compat.RECOMMENDED_HELM }}{% else %}Lighthouse ≥ {{ compat.MIN_LIGHTHOUSE }}, recommended ≥ {{ compat.RECOMMENDED_LIGHTHOUSE }}{% endif %}</span>
   </div>
-  <p style="color:var(--muted);margin:0">Changes to paths and port require a server restart.</p>
 </div>
 
 <div class="settings-stack">
@@ -49,8 +48,9 @@
           <label class="form-label">Database path</label>
           <input class="form-control" name="db_path" value="{{ cfg.db_path }}">
         </div>
-        <div style="grid-column:span 2">
+        <div style="grid-column:span 2;display:flex;align-items:center;gap:12px">
           <button type="submit" class="btn btn-primary btn-sm">Save</button>
+          <span style="color:var(--muted);font-size:13px">Changes to host, port and paths require a server restart.</span>
         </div>
       </form>
     </div>
@@ -298,6 +298,20 @@
             Disable local notifications (use Lighthouse email instead)
           </label>
         </div>
+        {% if cfg.mode != 'lighthouse' %}
+        <div style="grid-column:span 2;display:flex;flex-direction:column;gap:6px">
+          <span class="form-label" style="margin:0">Files <span style="color:var(--muted);font-weight:400">— folder <code>Helms/{{ cfg.site_name }}</code> on the Lighthouse</span></span>
+          <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" name="docs_send" {% if cfg.docs_sync.send %}checked{% endif %}>
+            Send: Files of this Helm go to its folder on the Lighthouse (changes and deletions)
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" name="docs_receive" {% if cfg.docs_sync.receive %}checked{% endif %}>
+            Receive: files put into that folder on the Lighthouse are copied into Files here (changes and deletions)
+          </label>
+          <span style="color:var(--muted);font-size:12px">Each sync round. Files deleted by the sync are moved to <code>docs-deleted</code> next to the data, not removed.</span>
+        </div>
+        {% endif %}
 
         <div style="grid-column:span 2">
           <button type="submit" class="btn btn-primary btn-sm">Save</button>
@@ -386,6 +400,12 @@
     </div>
   </div>
   {% endif %}
+
+  <!-- ── Backup ── -->
+  <div class="card" id="backup-card" hx-get="/settings/backup" hx-trigger="load" hx-swap="innerHTML">
+    <div class="card-header"><strong>Backup &amp; restore</strong></div>
+    <div class="card-body"><span style="color:var(--muted);font-size:13px">Loading…</span></div>
+  </div>
 
   <!-- ── Maintenance ── -->
   <div class="card">

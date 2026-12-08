@@ -18,6 +18,17 @@ unter **Achtung beim Update**.
   (u. a. externe InfluxDB für OPC2Influx, IXON, Hosting der Lighthouse, SMTP) je Vertrag
   wählbar und ergänzbar. Unterschrift des Betreibers im Helm, Gegenzeichnung auf der
   Lighthouse (ohne Lighthouse im Helm), Hash und Siegel, zweispaltiges PDF, neue Versionen.
+- **Unterschriebene Reports mit Hash**: Beim Unterschreiben wird ein sha256 über Inhalt,
+  Felder, Bilder, Anhänge und Unterschrift gebildet und ins report.pdf gedruckt. Helm und
+  Lighthouse zeigen, ob ein Report seither unverändert ist.
+- **Backup und Wiederherstellung** (Settings › Backup & restore): Sicherung aller Daten als
+  ZIP auf dem Server (täglich, die letzten N bleiben), als Download und vom Helm an die
+  Lighthouse, die je Helm die letzten N aufbewahrt. Wiederherstellen aus der Liste oder einer
+  hochgeladenen Datei; vorher wird der aktuelle Stand gesichert. Optional mit der
+  Konfiguration von OPC2Influx (Standard: derselbe Host, Port 8000).
+- **Dateien je Helm auf der Lighthouse**: Ordner `Helms/<Name>` unter Files, in beide
+  Richtungen abgeglichen; Senden und Übernehmen sind im Helm getrennt einschaltbar. Vom
+  Abgleich gelöschte Dateien landen in `docs-deleted`.
 - Settings › Parties: Anbieter und Betreiber. Die Lighthouse kann jedem Helm Betreiberdaten,
   E-Mail-Einstellungen und Vertragstexte vorgeben.
 

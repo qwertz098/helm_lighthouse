@@ -54,6 +54,27 @@ class SmtpConfig:
 
 
 @dataclass
+class BackupConfig:
+    """Backups of all data as one ZIP in backup_dir (Settings › Backup)."""
+    enabled: bool = False          # one every day at `hour`
+    hour: int = 2
+    keep: int = 7                  # automatic backups kept here (and per Helm on a Lighthouse)
+    include_docs: bool = True      # the Files folder can be large
+    to_lighthouse: bool = False    # Helm: send each automatic backup to the Lighthouse(s)
+    # OPC2Influx: its configuration (GET /config/backup) goes into the backup and is
+    # restored with it (POST /config/restore). Empty url: on the same host, port 8000
+    opc2influx: bool = False
+    opc2influx_url: str = ""
+
+
+@dataclass
+class DocsSyncConfig:
+    """Helm: Files in the Helm's own folder on the Lighthouse (docs/Helms/<name>/)."""
+    send: bool = False             # Helm -> Lighthouse
+    receive: bool = False          # Lighthouse -> Helm (files copied into the folder there)
+
+
+@dataclass
 class NotificationsConfig:
     base_url: str = "http://localhost:8081"
     trigger_hour: int = 7          # hour of day (0-23) to send emails
@@ -98,6 +119,8 @@ class Config:
     admin_password: str = ""
     # Largest accepted upload (document, attachment, synced issue) in MB
     max_upload_mb: int = 200
+    # Largest backup accepted (restore upload, backup sent by a Helm) in MB
+    max_backup_mb: int = 10000
     # Changing requests are only accepted from Helm's own pages (CSRF guard).
     # trusted_origins: further addresses under which Helm is reached, e.g. behind a
     # proxy that rewrites the Host header: ["https://helm.example.com"]
@@ -125,6 +148,10 @@ class Config:
     # what the Lighthouse set last time ("provider", "operator", "smtp", "contract_texts"):
     # shown read-only in the settings
     managed_by_lighthouse: list[str] = field(default_factory=list)
+    backup: BackupConfig = field(default_factory=BackupConfig)
+    docs_sync: DocsSyncConfig = field(default_factory=DocsSyncConfig)
+    # where backups are kept; default: "backups" next to the database
+    backup_dir: Path = Path("")
 
 
 _config: Config | None = None
@@ -183,7 +210,8 @@ def _resolve_data_path(p: Path, base: Path, legacy: Path | None = None) -> Path:
     return new
 
 
-_PATH_FIELDS = ("issues_dir", "docs_dir", "db_path", "dashboard_file", "report_templates_file", "plantdoc_dir")
+_PATH_FIELDS = ("issues_dir", "docs_dir", "db_path", "dashboard_file", "report_templates_file", "plantdoc_dir",
+                "backup_dir")
 
 
 def load_config(path: str | None = None, keep_paths: bool = False) -> "Config":
@@ -271,6 +299,9 @@ def load_config(path: str | None = None, keep_paths: bool = False) -> "Config":
     # older configs lack the key: the plant documentation sits next to the dashboard
     _config.plantdoc_dir = (_resolve_data_path(_config.plantdoc_dir, base) if "plantdoc_dir" in data
                             else _config.dashboard_file.parent / "plantdoc")
+
+    _config.backup_dir = (_resolve_data_path(_config.backup_dir, base) if data.get("backup_dir")
+                          else _config.db_path.parent / "backups")
 
     # Auto-generate site_id if missing and persist it back to config.yaml
     if not _config.site_id:

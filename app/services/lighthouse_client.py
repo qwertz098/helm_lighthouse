@@ -170,6 +170,37 @@ async def push_issue(cfg, zip_path: Path, archived: bool = False) -> None:
             _push_locks.pop(issue_id, None)
 
 
+async def push_backup(cfg, path: Path) -> dict[str, str]:
+    """Send a backup ZIP to every Lighthouse that keeps backups: {name: "ok" | error}.
+    Streamed from the file: a backup can be larger than the memory of the device."""
+    import httpx
+    out = {}
+    for target in _targets(cfg):
+        name = target.name or target.url
+        if not await _supports(target, "backup"):
+            out[name] = "the Lighthouse is too old for backups"
+            continue
+
+        async def chunks():
+            with open(path, "rb") as f:
+                while block := f.read(1 << 20):
+                    yield block
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(30, write=600)) as client:
+                resp = await client.post(
+                    target.url.rstrip("/") + "/api/sync/backup",
+                    params={"site": cfg.site_id, "name": Path(path).name},
+                    headers={**_headers(target), "Content-Type": "application/zip",
+                             "Content-Length": str(Path(path).stat().st_size)},
+                    content=chunks())
+            out[name] = "ok" if resp.status_code == 200 else f"HTTP {resp.status_code} {resp.text[:150]}"
+        except Exception as e:
+            out[name] = f"failed: {e}"
+        if out[name] != "ok":
+            log.warning("Backup %s to Lighthouse '%s': %s", Path(path).name, name, out[name])
+    return out
+
+
 async def _push_delete_to(target, site_id: str, issue_id: str) -> bool:
     name = target.name or target.url
     try:
@@ -375,6 +406,19 @@ async def pull_changes(cfg, db, issues_dir: Path) -> None:
             log.warning("Lighthouse '%s' pull failed: %s", target.name or target.url, e)
 
 
+async def sync_docs(cfg) -> None:
+    """Files in the Helm's folder on each Lighthouse (both directions, as set)."""
+    if not (cfg.docs_sync.send or cfg.docs_sync.receive):
+        return
+    from . import docs_sync
+    for target in _targets(cfg):
+        try:
+            if await _supports(target, "docs-sync"):
+                await docs_sync.sync(cfg, target, _headers(target))
+        except Exception as e:
+            log.warning("Lighthouse '%s' files sync failed: %s", target.name or target.url, e)
+
+
 async def sync_loop(get_cfg_fn, get_db_fn) -> None:
     """Background sync: right after start and then every `sync_interval_minutes`,
     repeat failed pushes and (Helm mode) pull what changed on the Lighthouses."""
@@ -389,6 +433,7 @@ async def sync_loop(get_cfg_fn, get_db_fn) -> None:
                     from . import provision
                     await provision.pull(cfg)
                     await pull_changes(cfg, await get_db_fn(), cfg.issues_dir)
+                    await sync_docs(cfg)
                     if first:
                         await push_dashboard(cfg)
             first = False

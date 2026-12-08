@@ -163,12 +163,13 @@ blocks:
       (3) Sollte eine Bestimmung unwirksam sein, bleibt der Vertrag im Übrigen wirksam.
 
   - id: language
-    rev: 1
+    rev: 2
     title: Sprachfassungen
     bilingual_only: true
     text: |
-      Dieser Vertrag ist in zwei Sprachen abgefasst. Bei Abweichungen ist die Fassung in {prevailing}
-      maßgeblich.
+      Dieser Vertrag ist in zwei Sprachen abgefasst. Die führende Sprache ist {prevailing}; sie steht
+      in der linken Spalte und ist maßgeblich. Bei Abweichungen zwischen den Fassungen gilt die
+      Fassung in {prevailing}.
 
   - id: closing
     rev: 1
