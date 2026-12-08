@@ -107,6 +107,23 @@ blocks:
       (2) Die Maßnahmen dürfen dem technischen Fortschritt angepasst werden, sofern das Schutzniveau
       nicht unterschritten wird.
 
+  - id: local_network
+    rev: 1
+    title: § 5a Betrieb im Anlagennetz
+    text: |
+      (1) Helm und OPC2Influx laufen im lokalen Netz der Anlage. Ohne eingerichtete Anmeldung – Helm
+      bietet sie optional an, OPC2Influx hat keine eigene – sind sie für jeden erreichbar, der Zugang
+      zu diesem Netz hat. Daten und Einstellungen können dann eingesehen und verändert werden; das
+      gilt auch für Sicherung und Wiederherstellung der Konfiguration von OPC2Influx.
+
+      (2) Für den Schutz des Anlagennetzes (Zugangsbeschränkung, Netztrennung, Firewall, Fernzugriff
+      nur über gesicherte Verbindungen) ist der Betreiber verantwortlich, soweit nichts anderes
+      vereinbart ist. Der Anbieter weist auf erkennbare Schwachstellen hin und empfiehlt geeignete
+      Maßnahmen.
+
+      (3) Der Prüfwert (Hash) unterschriebener Berichte und Verträge macht nachträgliche Änderungen
+      erkennbar, verhindert sie aber nicht.
+
   - id: subprocessors
     rev: 1
     title: § 6 Dienste und Unterauftragsverarbeiter

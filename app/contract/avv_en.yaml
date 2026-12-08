@@ -101,6 +101,22 @@ blocks:
       (2) The measures may be adapted to technical progress, provided that the level of protection
       is not reduced.
 
+  - id: local_network
+    rev: 1
+    title: § 5a Operation in the plant network
+    text: |
+      (1) Helm and OPC2Influx run in the local network of the plant. Unless a login is set up – Helm
+      offers one as an option, OPC2Influx has none of its own – anyone with access to this network
+      can reach them. Data and settings can then be viewed and changed; this also applies to backing
+      up and restoring the configuration of OPC2Influx.
+
+      (2) The operator is responsible for protecting the plant network (access restriction, network
+      segmentation, firewall, remote access only via secured connections), unless agreed otherwise.
+      The provider points out recognisable weaknesses and recommends suitable measures.
+
+      (3) The hash value of signed reports and contracts makes later changes detectable but does not
+      prevent them.
+
   - id: subprocessors
     rev: 1
     title: § 6 Services and sub-processors

@@ -103,6 +103,24 @@ blocks:
       (2) Le misure possono essere adeguate al progresso tecnico, purché il livello di protezione
       non venga ridotto.
 
+  - id: local_network
+    rev: 1
+    title: § 5a Funzionamento nella rete dell'impianto
+    text: |
+      (1) Helm e OPC2Influx funzionano nella rete locale dell'impianto. Se non è configurato un
+      accesso con credenziali – Helm lo offre come opzione, OPC2Influx non ne ha uno proprio – sono
+      raggiungibili da chiunque abbia accesso a tale rete. Dati e impostazioni possono allora essere
+      consultati e modificati; ciò vale anche per il backup e il ripristino della configurazione di
+      OPC2Influx.
+
+      (2) La protezione della rete dell'impianto (limitazione degli accessi, separazione delle reti,
+      firewall, accesso remoto solo tramite connessioni protette) è responsabilità del gestore, salvo
+      diverso accordo. Il fornitore segnala le vulnerabilità riconoscibili e raccomanda misure
+      adeguate.
+
+      (3) Il valore di controllo (hash) di rapporti e accordi firmati rende riconoscibili le modifiche
+      successive, ma non le impedisce.
+
   - id: subprocessors
     rev: 1
     title: § 6 Servizi e sub-responsabili
