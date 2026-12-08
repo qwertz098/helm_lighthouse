@@ -79,7 +79,7 @@ smtp:
     - empfaenger@example.com
 
 notifications:
-  base_url:     http://localhost:8081
+  base_url:     https://helm.example.com   # Adresse des Helms, für Links in E-Mails
   trigger_hour: 7           # Uhrzeit für Alarme und Digests
   due_tomorrow: true
   digest_daily: false

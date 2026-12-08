@@ -42,7 +42,7 @@ services:
       - lighthouse
     environment:
       HELM_MODE: helm
-      HELM_SITE_NAME: Busto
+      HELM_SITE_NAME: Helm
       SMTP_ENABLED: "true"
       SMTP_HOST: mail.gmx.net
       SMTP_PORT: "587"

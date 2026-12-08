@@ -136,7 +136,7 @@ smtp:
     - recipient@example.com
 
 notifications:
-  base_url: http://localhost:8081   # used in email links
+  base_url: http://localhost:8081   # address of this Helm in email links, e.g. https://helm.example.com
   trigger_hour: 7                   # hour of day to send emails (0-23)
   due_tomorrow: true                # alert for issues due the next day
   digest_daily: false

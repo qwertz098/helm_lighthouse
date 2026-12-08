@@ -173,7 +173,7 @@
 
         <div class="form-group">
           <label class="form-label">Base URL (used in email links)</label>
-          <input class="form-control" name="base_url" value="{{ cfg.notifications.base_url }}">
+          <input class="form-control" name="base_url" value="{{ cfg.notifications.base_url }}" placeholder="https://helm.example.com">
         </div>
         <div class="form-group">
           <label class="form-label">Send time (hour, 0–23)</label>
@@ -276,7 +276,7 @@
             {% for lh in cfg.lighthouses %}
             <div class="lh-row">
               <input class="form-control" name="lh_name" placeholder="Name" value="{{ lh.name }}">
-              <input class="form-control" name="lh_url" placeholder="http://..." value="{{ lh.url }}">
+              <input class="form-control" name="lh_url" placeholder="https://lighthouse.example.com" value="{{ lh.url }}">
               <input class="form-control" type="password" name="lh_token" placeholder="Token" value="{{ lh.token }}" autocomplete="new-password">
               <button type="button" onclick="this.closest('.lh-row').remove()" style="background:none;border:none;color:var(--bad);cursor:pointer;font-size:18px;padding:0 4px" title="Remove">×</button>
             </div>
@@ -314,11 +314,11 @@
               class="form-grid form-grid-auto">
           <div class="form-group" style="margin:0">
             <label class="form-label">Site Name</label>
-            <input class="form-control" name="site_name" placeholder="Busto">
+            <input class="form-control" name="site_name" placeholder="Plant name, e.g. Plant North">
           </div>
           <div class="form-group" style="margin:0">
             <label class="form-label">URL <span style="color:var(--muted);font-weight:400">(optional)</span></label>
-            <input class="form-control" name="url" placeholder="http://192.168.1.20:8081">
+            <input class="form-control" name="url" placeholder="https://helm.example.com">
           </div>
           <button type="submit" class="btn btn-primary btn-sm">Generate token</button>
           <div style="grid-column:span 3;margin-top:-4px">
@@ -434,7 +434,7 @@ function addLighthouseRow() {
   row.className = 'lh-row';
   row.innerHTML = `
     <input class="form-control" name="lh_name" placeholder="Name">
-    <input class="form-control" name="lh_url" placeholder="http://...">
+    <input class="form-control" name="lh_url" placeholder="https://lighthouse.example.com">
     <input class="form-control" type="password" name="lh_token" placeholder="Token" autocomplete="new-password">
     <button type="button" onclick="this.closest('.lh-row').remove()" style="background:none;border:none;color:var(--bad);cursor:pointer;font-size:18px;padding:0 4px" title="Remove">×</button>
   `;

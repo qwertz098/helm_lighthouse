@@ -82,7 +82,7 @@ def test_overview_counts_per_helm(tmp_path, monkeypatch):
     async def run():
         db = await dbmod.get_db()
         await db.execute("INSERT INTO sync_instances (site_name, site_id, token_hash, created, last_seen, release) "
-                         "VALUES ('Busto', 's1', 'h', '2026-01-01', ?, 'v0.1.0')",
+                         "VALUES ('Plant A', 's1', 'h', '2026-01-01', ?, 'v0.1.0')",
                          (datetime.now(timezone.utc).isoformat(),))
         rows = [("1", "open", "critical", "2026-01-01", "standard", "s1"),
                 ("2", "closed", "high", "2026-01-01", "standard", "s1"),
@@ -98,9 +98,9 @@ def test_overview_counts_per_helm(tmp_path, monkeypatch):
         return data
 
     data = asyncio.run(run())
-    busto = next(s for s in data["sites"] if s["name"] == "Busto")
-    assert (busto["open"], busto["overdue"], busto["critical"], busto["reports"]) == (2, 1, 1, 1)
-    assert busto["online"] and busto["update_recommended"] and not busto["unsupported"]
+    plant = next(s for s in data["sites"] if s["name"] == "Plant A")
+    assert (plant["open"], plant["overdue"], plant["critical"], plant["reports"]) == (2, 1, 1, 1)
+    assert plant["online"] and plant["update_recommended"] and not plant["unsupported"]
     assert any(s.get("own") and s["open"] == 1 for s in data["sites"])
     assert data["totals"]["open"] == 3 and [d["id"] for d in data["due"]] == ["1"]
-    assert [(r["id"], r["site_name"]) for r in data["recent"][:2]] == [("4", "Lighthouse"), ("3", "Busto")]
+    assert [(r["id"], r["site_name"]) for r in data["recent"][:2]] == [("4", "Lighthouse"), ("3", "Plant A")]
