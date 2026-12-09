@@ -2,7 +2,7 @@
 is due soon and what changed last. Read from the index only (no ZIP is opened)."""
 from datetime import date, datetime, timedelta, timezone
 
-from ..compat import MIN_HELM, RECOMMENDED_HELM, older_than
+from ..compat import MIN_HELM, RECOMMENDED_HELM, RELEASE_SENT_SINCE, older_than
 from ..db import get_db
 from ..templates import templates
 from ..web import Request, Router
@@ -24,7 +24,9 @@ def _ago(stamp: str | None, now: datetime) -> tuple[bool, str]:
     if seen.tzinfo is None:
         seen = seen.replace(tzinfo=timezone.utc)
     minutes = max(0, int((now - seen).total_seconds() // 60))
-    if minutes < 60:
+    if minutes < 1:
+        text = "just now"
+    elif minutes < 60:
         text = f"{minutes} min ago"
     elif minutes < 48 * 60:
         text = f"{minutes // 60} h ago"
@@ -91,7 +93,7 @@ async def collect(db, today: date, now: datetime) -> dict:
         recent = [{**dict(r), "site_name": site_name(r["origin_site"])} for r in await cur.fetchall()]
 
     return {"sites": sites, "totals": totals, "due": due, "recent": recent, "today": day,
-            "recommended_helm": RECOMMENDED_HELM}
+            "recommended_helm": RECOMMENDED_HELM, "release_sent_since": RELEASE_SENT_SINCE}
 
 
 @router.get("")

@@ -74,6 +74,87 @@ def _mark(kind: str, target_url: str, issue_id: str, pending: bool) -> None:
     _save_state()
 
 
+# ── Status per Lighthouse (shown in the Helm's settings) ──────────────────────
+
+_HTTP_MEANING = {
+    401: "token unknown or revoked on the Lighthouse",
+    403: "refused (proxy rule, or this token belongs to another Helm)",
+    404: "no Lighthouse at this address (proxy or URL)",
+    413: "too large for the Lighthouse or its proxy",
+    429: "too many requests",
+    502: "proxy cannot reach the Lighthouse",
+    503: "Lighthouse not available",
+    504: "proxy timed out waiting for the Lighthouse",
+}
+
+
+def http_problem(status: int) -> str:
+    meaning = _HTTP_MEANING.get(status) or ("Lighthouse error" if status >= 500 else "")
+    return f"HTTP {status}" + (f": {meaning}" if meaning else "")
+
+
+def exception_problem(e: Exception) -> str:
+    """A failed connection in words: unreachable, TLS, timeout."""
+    import httpx
+    text = str(e).strip() or type(e).__name__
+    if isinstance(e, httpx.TimeoutException):
+        return "timed out: " + text
+    if "SSL" in text or "CERTIFICATE" in text.upper() or "TLS" in text:
+        return "TLS: " + text
+    if isinstance(e, httpx.ConnectError):
+        return "not reachable: " + text
+    return text
+
+
+def note(target, ok: bool, problem: str = "", release: str = "") -> None:
+    """Remember how the last exchange with a Lighthouse went."""
+    from .issue_store import now_iso
+    st = _load_state().setdefault("status", {}).setdefault(target.url, {})
+    if ok:
+        st["ok_at"] = now_iso()
+        if release:
+            st["release"] = release[:64]
+    else:
+        st["problem"], st["problem_at"] = problem[:300], now_iso()
+    _save_state()
+
+
+def status(cfg) -> list[dict]:
+    """For each configured Lighthouse: last success, last problem, whether the
+    problem is the newer of the two (still failing)."""
+    out = []
+    all_status = _load_state().get("status", {})
+    for t in cfg.lighthouses:
+        st = all_status.get(t.url, {}) if t.url else {}
+        ok_at, problem_at = st.get("ok_at", ""), st.get("problem_at", "")
+        out.append({"name": t.name or t.url, "url": t.url, "configured": bool(t.url and t.token),
+                    "ok_at": ok_at, "problem": st.get("problem", ""), "problem_at": problem_at,
+                    "failing": bool(problem_at) and problem_at >= ok_at, "release": st.get("release", "")})
+    return out
+
+
+async def check(cfg) -> None:
+    """Ask each Lighthouse now (the settings' "Check now"): the same request the
+    background pull makes, then its release."""
+    import httpx
+    for target in _targets(cfg):
+        base = target.url.rstrip("/")
+        try:
+            async with httpx.AsyncClient(timeout=15, headers=_headers(target)) as client:
+                resp = await client.get(base + "/api/sync/issues", params={"site": cfg.site_id})
+                if resp.status_code != 200:
+                    note(target, False, http_problem(resp.status_code))
+                    continue
+                release = ""
+                v = await client.get(base + "/api/sync/version")
+                if v.status_code == 200:
+                    release = str(v.json().get("release") or "")
+                    _features[target.url] = list(v.json().get("features") or [])
+            note(target, True, release=release)
+        except Exception as e:
+            note(target, False, exception_problem(e))
+
+
 def _headers(target) -> dict:
     """Token, and our release: the Lighthouse shows it (and whether an update is
     recommended) on its overview."""
@@ -95,6 +176,10 @@ async def _supports(target, feature: str) -> bool:
             resp = await client.get(target.url.rstrip("/") + "/api/sync/version", headers=_headers(target))
         if resp.status_code == 200:
             _features[target.url] = list(resp.json().get("features") or [])
+            st = _load_state().setdefault("status", {}).setdefault(target.url, {})
+            if (release := str(resp.json().get("release") or "")[:64]) and st.get("release") != release:
+                st["release"] = release
+                _save_state()
     except Exception as e:
         log.debug("Lighthouse '%s' version check failed: %s", target.name or target.url, e)
     return feature in _features.get(target.url, [])
@@ -137,11 +222,13 @@ async def _push_issue_to(target, site_id: str, zip_path: Path, archived: bool = 
                 data={"site_id": site_id, **({"archived": "1"} if archived else {})},
             )
         outcome = _outcome(resp.status_code)
+        note(target, outcome == "ok", http_problem(resp.status_code))
         if outcome != "ok":
             log.warning("Lighthouse '%s' push of %s failed (%s): HTTP %s %s", name, Path(zip_path).name,
                         "will retry" if outcome == "retry" else "given up", resp.status_code, resp.text[:200])
         return outcome
     except Exception as e:
+        note(target, False, exception_problem(e))
         log.warning("Lighthouse '%s' push of %s failed (will retry): %s", name, Path(zip_path).name, e)
     return "retry"
 
@@ -328,10 +415,12 @@ async def push_dashboard(cfg, force: bool = False) -> None:
                 )
             if resp.status_code in (200, 201):
                 sent[target.url] = sha
-                _save_state()
+                note(target, True)
             else:
+                note(target, False, "dashboard: " + http_problem(resp.status_code))
                 log.warning("Lighthouse '%s' dashboard push failed: HTTP %s", name, resp.status_code)
         except Exception as e:
+            note(target, False, exception_problem(e))
             log.warning("Lighthouse '%s' dashboard push failed: %s", name, e)
 
 
@@ -354,8 +443,12 @@ async def _pull_from(target, cfg, db, issues_dir: Path) -> int:
     async with httpx.AsyncClient(timeout=30, headers=headers) as client:
         resp = await client.get(base + "/api/sync/issues", params={"site": cfg.site_id})
         if resp.status_code != 200:
+            note(target, False, http_problem(resp.status_code))
             log.warning("Lighthouse '%s' pull failed: HTTP %s", target.name or target.url, resp.status_code)
             return 0
+        note(target, True)
+        if target.url not in _features:      # once per start: its release and what it can do
+            await _supports(target, "")
 
         for item in resp.json():
             issue_id = str(item.get("id", ""))
@@ -415,6 +508,7 @@ async def pull_changes(cfg, db, issues_dir: Path) -> None:
             if n:
                 log.info("Pulled %d issue(s) from Lighthouse '%s'", n, target.name or target.url)
         except Exception as e:
+            note(target, False, exception_problem(e))
             log.warning("Lighthouse '%s' pull failed: %s", target.name or target.url, e)
 
 

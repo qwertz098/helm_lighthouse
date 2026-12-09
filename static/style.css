@@ -550,3 +550,9 @@ img, video, canvas { max-width: 100%; }
 .bk-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .bk-actions { white-space: nowrap; text-align: right; }
 .bk-actions .btn { margin-left: 4px; }
+
+/* Helm settings: connection to each Lighthouse */
+.lh-status { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; padding: 6px 10px; border-radius: 6px; font-size: 13px; background: var(--surface-2, var(--bg)); border: 1px solid var(--border); margin-bottom: 6px; }
+.lh-status-ok { border-color: var(--ok); }
+.lh-status-bad { border-color: var(--bad); color: var(--bad); }
+.lh-status-bad .muted { color: var(--muted); }

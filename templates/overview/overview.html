@@ -5,6 +5,9 @@
 {% block content %}
 {% set status_labels = {'open': 'Open', 'in_progress': 'In Progress', 'closed': 'Closed'} %}
 {% set priority_labels = {'low': 'Low', 'medium': 'Medium', 'high': 'High', 'critical': 'Critical'} %}
+{# reloads itself every minute while the tab is visible: seen, online, numbers, lists #}
+<div id="ov-live" hx-get="/overview" hx-trigger="every 60s [document.visibilityState === 'visible'], visibilitychange[document.visibilityState === 'visible'] from:document"
+     hx-select="#ov-live" hx-target="this" hx-swap="outerHTML">
 <div class="flex items-center justify-between" style="margin-bottom:20px">
   <h1 class="page-title">Overview</h1>
   <span class="ov-muted">{{ totals.online }} of {{ totals.helms }} Helm{{ '' if totals.helms == 1 else 's' }} online</span>
@@ -38,7 +41,7 @@
     <div class="ov-muted ov-small">{{ s.total or 0 }} in total{% if s.last_change %} · last change {{ s.last_change[:10] }}{% endif %}{% if s.read_only %} · read only{% endif %}</div>
     {% if not s.own and not s.former and s.connected %}
     <div class="ov-small ov-release">
-      {% if s.release %}Helm {{ s.release }}{% else %}Helm older than 0.2.0{% endif %}
+      {% if s.release %}Helm {{ s.release }}{% else %}Helm older than {{ release_sent_since }}{% endif %}
       {% if s.unsupported %}<span class="badge badge-critical" title="Older than the oldest Helm this Lighthouse works with">not supported</span>
       {% elif s.update_recommended or not s.release %}<span class="badge badge-high" title="Works; new things need Helm {{ recommended_helm }} or newer">update recommended</span>{% endif %}
     </div>
@@ -90,5 +93,6 @@
     </div>
     {% else %}<div class="card-body ov-muted">No issues yet.</div>{% endif %}
   </div>
+</div>
 </div>
 {% endblock %}
