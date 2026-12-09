@@ -1,0 +1,10 @@
+{# folders of one tree level; a node opens lazily (/files/tree) #}
+{% for n in nodes %}
+<li class="tn {% if n.open %}tn-open{% endif %}{% if n.path == pane.path %} tn-current{% endif %}" data-path="{{ n.path }}">
+  <div class="tn-row">
+    {% if n.has_children %}<button type="button" class="tn-toggle" aria-label="Open or close" data-loaded="{{ '1' if n.open else '' }}">▸</button>{% else %}<span class="tn-toggle tn-leaf"></span>{% endif %}
+    <a href="#" class="tn-label" data-open="{{ n.path }}" title="{{ n.name }}">📁 {{ n.name }}</a>
+  </div>
+  <ul class="tn-children">{% if n.open %}{% with nodes=n.children %}{% include "docs/_tree.html" %}{% endwith %}{% endif %}</ul>
+</li>
+{% endfor %}
