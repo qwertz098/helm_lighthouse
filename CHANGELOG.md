@@ -7,6 +7,10 @@ unter **Achtung beim Update**.
 ## [Unreleased]
 
 ### Neu
+- Helm-Settings: **Verbindung zu jeder Lighthouse** – letzter Erfolg, letzter Fehler in Worten
+  (nicht erreichbar, TLS, HTTP 401/403/404/413 …) und die Version der Lighthouse; „Check now“
+  fragt sofort nach. Aktualisiert sich alle 30 s.
+- Lighthouse: Die **Overview lädt sich jede Minute selbst neu**, solange der Tab sichtbar ist.
 - **Login-Bremse**: Nach fünf falschen Admin-Passwörtern von einer Adresse wird diese
   für eine wachsende Zeit gesperrt (30 s bis 15 min).
 - **Zugangslink** (`HELM_ACCESS_TOKEN` / `access_token`, optional): Ohne das Cookie, das
@@ -42,6 +46,8 @@ unter **Achtung beim Update**.
   E-Mail-Einstellungen und Vertragstexte vorgeben.
 
 ### Behoben
+- Empfohlene Version für Helm und Lighthouse war 0.2.0, eine Version, die es nicht gibt;
+  jeder Helm zeigte „update recommended“. Jetzt 0.1.1.
 - Ein Helm schickt einer neu eingetragenen Lighthouse (oder nach neuem Token) seinen ganzen
   Bestand: alle Issues und Reports, die archivierten ins Archiv der Lighthouse. Bisher kamen
   nur Issues an, die nach dem Verbinden gespeichert wurden.

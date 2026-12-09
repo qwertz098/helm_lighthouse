@@ -277,7 +277,7 @@
         </div>
 
         <div class="form-group" style="grid-column:span 2">
-          <label class="form-label" style="margin-bottom:8px">Connected Lighthouses <span style="color:var(--muted);font-weight:400">(Helm pushes to each on save/delete)</span></label>
+          <label class="form-label" style="margin-bottom:8px">Connected Lighthouses <span style="color:var(--muted);font-weight:400">(Helm pushes to each on save/delete and asks for changes every few minutes)</span></label>
           <div id="lh-connections" style="display:flex;flex-direction:column;gap:8px">
             {% for lh in cfg.lighthouses %}
             <div class="lh-row">
@@ -291,6 +291,17 @@
           <button type="button" class="btn btn-secondary btn-sm" style="margin-top:8px"
                   onclick="addLighthouseRow()">+ Add Lighthouse</button>
         </div>
+        {% if cfg.mode != 'lighthouse' and cfg.lighthouses %}
+        <div style="grid-column:span 2">
+          <div class="flex items-center justify-between" style="margin-bottom:6px">
+            <span class="form-label" style="margin:0">Connection</span>
+            <button type="button" class="btn btn-secondary btn-sm"
+                    hx-post="/settings/lighthouse/check" hx-target="#lh-conn" hx-swap="innerHTML"
+                    hx-indicator="this" title="Ask each saved Lighthouse now">Check now</button>
+          </div>
+          <div id="lh-conn" hx-get="/settings/lighthouse/status" hx-trigger="load, every 30s" hx-target="this" hx-swap="innerHTML"></div>
+        </div>
+        {% endif %}
 
         <div style="grid-column:span 2">
           <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">

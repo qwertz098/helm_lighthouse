@@ -299,6 +299,32 @@ async def save_lighthouse(
     return HTMLResponse('<span class="save-ok">✓ Saved — restart to apply mode change</span>')
 
 
+def _lh_status(request: Request):
+    from datetime import datetime, timezone
+    from ..services import lighthouse_client
+    from .overview import _ago
+    now = datetime.now(timezone.utc)
+    items = lighthouse_client.status(get_config())
+    for s in items:
+        s["ok_ago"] = _ago(s["ok_at"], now)[1] if s["ok_at"] else ""
+        s["problem_ago"] = _ago(s["problem_at"], now)[1] if s["problem_at"] else ""
+    return templates.TemplateResponse(request, "settings/_lh_status.html", {"items": items})
+
+
+@router.get("/lighthouse/status", response_class=HTMLResponse)
+async def lighthouse_status(request: Request):
+    """Helm: how the last exchange with each Lighthouse went."""
+    return _lh_status(request)
+
+
+@router.post("/lighthouse/check", response_class=HTMLResponse)
+async def lighthouse_check(request: Request):
+    """Helm: ask each Lighthouse now."""
+    from ..services import lighthouse_client
+    await lighthouse_client.check(get_config())
+    return _lh_status(request)
+
+
 @router.get("/lighthouse/instances", response_class=HTMLResponse)
 async def lighthouse_instances(request: Request):
     db = await get_db()

@@ -13,11 +13,12 @@ from pathlib import Path
 
 # Helms a Lighthouse of this version works with.
 MIN_HELM = "0.1.0"
-RECOMMENDED_HELM = "0.2.0"          # sends its whole history (archive too) when it connects
+RECOMMENDED_HELM = "0.1.1"          # sends its whole history (archive too) when it connects
+RELEASE_SENT_SINCE = "0.1.1"        # a Helm that sends no release is older than this
 
 # Lighthouses a Helm of this version works with.
 MIN_LIGHTHOUSE = "0.1.0"
-RECOMMENDED_LIGHTHOUSE = "0.2.0"    # takes the archived history (older ones are not sent it)
+RECOMMENDED_LIGHTHOUSE = "0.1.1"    # takes the archived history (older ones are not sent it)
 
 # Things the other side asks for before using them (GET /api/sync/version).
 FEATURES = ["archived-history", "backup", "docs-sync"]
