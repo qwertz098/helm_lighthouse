@@ -4,7 +4,14 @@
   <div class="card-header fm-head">
     {% if lighthouse and pane.side == 'R' %}
       <span class="fm-kind">Helm</span>
-      {% if pane.helms %}
+      {% if pane.helms | length >= 8 %}
+      {# many Helms: type to search; picking one of the suggestions opens it #}
+      <input class="form-control fm-helm fm-helm-search" list="fm-helm-list" aria-label="Helm"
+             value="{{ pane.helm.name if pane.helm else '' }}" placeholder="Search Helm …" autocomplete="off">
+      <datalist id="fm-helm-list">
+        {% for h in pane.helms %}<option value="{{ h.name }}" data-folder="{{ h.folder }}">{% if h.former %}token revoked{% endif %}</option>{% endfor %}
+      </datalist>
+      {% elif pane.helms %}
       <select class="form-control fm-helm" aria-label="Helm">
         {% for h in pane.helms %}<option value="{{ h.folder }}" {% if h.folder == pane.root %}selected{% endif %}>{{ h.name }}{% if h.former %} (token revoked){% endif %}</option>{% endfor %}
       </select>

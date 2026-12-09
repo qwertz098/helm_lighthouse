@@ -126,3 +126,18 @@ def test_helm_shows_its_own_files_in_both_panes(base, tmp_path, monkeypatch):
     r = c.post("/files/transfer", data={"src_side": "L", "src_root": "", "src_path": "manuals", "item": "manuals/readme.txt",
                                         "dst_side": "R", "dst_root": "", "dst_path": "Helms/TG150", "mode": "move"})
     assert r.status_code == 204 and (base / "Helms/TG150/readme.txt").exists()
+
+
+def test_many_helms_get_a_search_field(lighthouse, monkeypatch):
+    async def helms(cfg):
+        return [{"name": f"Plant {i}", "folder": f"Helms/Plant {i}", "online": False, "seen": "never", "release": ""}
+                for i in range(9)]
+    monkeypatch.setattr(docs, "_helm_folders", helms)
+    page = lighthouse.get("/files").text
+    assert 'class="form-control fm-helm fm-helm-search"' in page and '<datalist id="fm-helm-list">' in page
+    assert 'data-folder="Helms/Plant 8"' in page and "<select" not in page.split('id="pane-R"')[1]
+
+
+def test_few_helms_get_a_list(lighthouse):
+    page = lighthouse.get("/files").text
+    assert 'select class="form-control fm-helm"' in page and "fm-helm-search" not in page

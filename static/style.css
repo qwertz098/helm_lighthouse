@@ -563,7 +563,7 @@ img, video, canvas { max-width: 100%; }
 .fm-pane.fm-drop { box-shadow: 0 0 0 2px var(--accent); }
 .fm-head { gap: 10px; flex-wrap: wrap; }
 .fm-kind { font-weight: 600; }
-.fm-helm { width: auto; max-width: 260px; padding: 4px 8px; font-size: 13px; }
+.fm-helm { flex: 1 1 280px; width: auto; min-width: 220px; max-width: 460px; padding: 5px 8px; font-size: 13px; }
 .fm-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--border); }
 .fm-crumbs { min-width: 0; overflow-wrap: anywhere; }
 .fm-tools { display: flex; gap: 6px; flex-wrap: wrap; }

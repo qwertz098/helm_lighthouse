@@ -164,9 +164,24 @@
       upload(pane, e.target, false);
     } else if (e.target.matches('.fm-unzip')) {
       upload(pane, e.target, true);
-    } else if (e.target.matches('.fm-helm')) {
+    } else if (e.target.matches('select.fm-helm')) {
       load('R', e.target.value, e.target.value);
     }
+  });
+
+  // many Helms: a search field with suggestions; a name picked from them opens it
+  function pickHelm(input) {
+    const opt = [...document.querySelectorAll('#fm-helm-list option')].find(o => o.value === input.value);
+    if (opt) load('R', opt.dataset.folder, opt.dataset.folder);
+  }
+  fm.addEventListener('input', e => { if (e.target.matches('.fm-helm-search')) pickHelm(e.target); });
+  fm.addEventListener('focusin', e => { if (e.target.matches('.fm-helm-search')) e.target.select(); });
+  fm.addEventListener('keydown', e => {
+    if (!e.target.matches('.fm-helm-search') || e.key !== 'Enter') return;
+    e.preventDefault();
+    const q = e.target.value.trim().toLowerCase();
+    const hits = [...document.querySelectorAll('#fm-helm-list option')].filter(o => o.value.toLowerCase().includes(q));
+    if (hits.length) { e.target.value = hits[0].value; pickHelm(e.target); }
   });
 
   // drop files from the computer onto a pane: upload into the folder it shows
