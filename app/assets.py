@@ -68,7 +68,7 @@ class CompressMiddleware:
     pictures) are sent as they are: mostly compressed already, and they are served
     in ranges, which must refer to the file's own bytes."""
 
-    _RAW = ("/files/raw", "/plantdoc/files/", "/dashboard/tile-bg", "/dashboard/og-image", "/dashboard/favicon")
+    _RAW = ("/files/raw", "/files/zip", "/plantdoc/files/", "/dashboard/tile-bg", "/dashboard/og-image", "/dashboard/favicon")
 
     def __init__(self, app):
         self.app = app

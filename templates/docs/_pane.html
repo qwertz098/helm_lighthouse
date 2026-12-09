@@ -1,0 +1,95 @@
+{# One pane of the file manager. data-* is its state; static/files.js does the rest. #}
+{% set icon_map = {'.pdf': '📄', '.png': '🖼', '.jpg': '🖼', '.jpeg': '🖼', '.gif': '🖼', '.webp': '🖼', '.svg': '🖼', '.md': '📝', '.txt': '📝', '.zip': '🗜', '.xlsx': '📊', '.docx': '📋', '.mp4': '🎬', '.mp3': '🎵'} %}
+<section class="card fm-pane" id="pane-{{ pane.side }}" data-side="{{ pane.side }}" data-root="{{ pane.root }}" data-path="{{ pane.path }}">
+  <div class="card-header fm-head">
+    {% if lighthouse and pane.side == 'R' %}
+      <span class="fm-kind">Helm</span>
+      {% if pane.helms | length >= 8 %}
+      {# many Helms: type to search; picking one of the suggestions opens it #}
+      <input class="form-control fm-helm fm-helm-search" list="fm-helm-list" aria-label="Helm"
+             value="{{ pane.helm.name if pane.helm else '' }}" placeholder="Search Helm …" autocomplete="off">
+      <datalist id="fm-helm-list">
+        {% for h in pane.helms %}<option value="{{ h.name }}" data-folder="{{ h.folder }}">{% if h.former %}token revoked{% endif %}</option>{% endfor %}
+      </datalist>
+      {% elif pane.helms %}
+      <select class="form-control fm-helm" aria-label="Helm">
+        {% for h in pane.helms %}<option value="{{ h.folder }}" {% if h.folder == pane.root %}selected{% endif %}>{{ h.name }}{% if h.former %} (token revoked){% endif %}</option>{% endfor %}
+      </select>
+      {% endif %}
+      {% if pane.helm and not pane.helm.former %}
+      <span class="ov-muted ov-small"><span class="ov-dot {% if pane.helm.online %}ov-dot-on{% endif %}"></span> {{ 'online, ' if pane.helm.online else '' }}seen {{ pane.helm.seen }}</span>
+      {% endif %}
+    {% else %}
+      <span class="fm-kind">{{ 'Lighthouse' if lighthouse else 'Helm' }}</span>
+    {% endif %}
+  </div>
+
+  {% if pane.no_helm %}
+  <div class="empty-state"><strong>No Helm connected yet</strong>
+    <p>A Helm gets its folder here once it is registered and has synced.</p></div>
+  {% else %}
+  <div class="fm-bar">
+    <div class="breadcrumb fm-crumbs">
+      {% for c in crumbs %}
+        {% if not loop.last %}<a href="#" data-open="{{ c.path }}">{{ c.name }}</a><span class="breadcrumb-sep">/</span>{% else %}<span>{{ c.name }}</span>{% endif %}
+      {% endfor %}
+    </div>
+    <div class="fm-tools">
+      <label class="btn btn-secondary btn-sm" title="Upload files into this folder">⬆ Upload<input type="file" multiple class="fm-upload" hidden></label>
+      <label class="btn btn-secondary btn-sm" title="Unpack a ZIP into this folder">🗜 Extract ZIP<input type="file" accept=".zip" class="fm-unzip" hidden></label>
+      <button type="button" class="btn btn-secondary btn-sm" data-act="mkdir" title="New folder here">📁 New</button>
+    </div>
+  </div>
+  {% if lighthouse and pane.side == 'R' %}
+  <div class="fm-note">Files here reach the Helm on its next sync if it has <em>Receive</em> on; what it sends with <em>Send</em> on appears here.</div>
+  {% endif %}
+
+  <div class="fm-sel" hidden>
+    <span class="fm-count"></span>
+    <button type="button" class="btn btn-primary btn-sm" data-act="copy">{{ 'Copy →' if pane.side == 'L' else '← Copy' }}</button>
+    <button type="button" class="btn btn-secondary btn-sm" data-act="move">{{ 'Move →' if pane.side == 'L' else '← Move' }}</button>
+    <button type="button" class="btn btn-secondary btn-sm" data-act="zip">⬇ ZIP</button>
+    <button type="button" class="btn btn-danger btn-sm" data-act="delete">Delete</button>
+  </div>
+
+  <div class="fm-body">
+    <nav class="fm-tree" aria-label="Folders">
+      <ul class="tn-root">
+        <li class="tn tn-open{% if pane.path == pane.root %} tn-current{% endif %}" data-path="{{ pane.root }}">
+          <div class="tn-row"><span class="tn-toggle tn-leaf"></span><a href="#" class="tn-label" data-open="{{ pane.root }}">📁 {{ title }}</a></div>
+          <ul class="tn-children">{% with nodes=tree %}{% include "docs/_tree.html" %}{% endwith %}</ul>
+        </li>
+      </ul>
+    </nav>
+
+    <div class="fm-list" role="list">
+      {% if dirs or files %}
+      <label class="fm-row fm-all"><input type="checkbox" class="fm-check-all"> <span class="ov-muted ov-small">all</span></label>
+      {% endif %}
+      {% for d in dirs %}
+      <div class="fm-row" role="listitem">
+        <input type="checkbox" class="fm-check" value="{{ d.path }}" aria-label="Select {{ d.name }}">
+        <span class="file-icon">📁</span>
+        <a href="#" class="file-name" data-open="{{ d.path }}">{{ d.name }}</a>
+        <a class="btn btn-sm btn-ghost" href="/files/zip?side={{ pane.side }}&root={{ pane.root | urlencode }}&item={{ d.path | urlencode }}" title="Download folder as ZIP">⬇</a>
+      </div>
+      {% endfor %}
+      {% for f in files %}
+      {% set ext = ('.' ~ f.name.rsplit('.', 1)[-1]) | lower if '.' in f.name else '' %}
+      <div class="fm-row" role="listitem">
+        <input type="checkbox" class="fm-check" value="{{ f.path }}" aria-label="Select {{ f.name }}">
+        <span class="file-icon">{{ icon_map.get(ext, '📎') }}</span>
+        {% if ext in preview_extensions %}
+        <a class="file-name" href="/files/preview?path={{ f.path | urlencode }}" target="_blank">{{ f.name }}</a>
+        {% else %}<span class="file-name">{{ f.name }}</span>{% endif %}
+        <span class="file-size">{{ f.size | filesizeformat }}</span>
+        <a class="btn btn-sm btn-ghost" href="/files/raw?path={{ f.path | urlencode }}" download title="Download">⬇</a>
+      </div>
+      {% endfor %}
+      {% if not dirs and not files %}
+      <div class="empty-state"><strong>Folder is empty</strong><p>Upload files, extract a ZIP or copy something here from the other side.</p></div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</section>

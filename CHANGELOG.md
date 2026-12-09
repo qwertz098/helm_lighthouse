@@ -7,6 +7,13 @@ unter **Achtung beim Update**.
 ## [Unreleased]
 
 ### Neu
+- **Files als Dateimanager mit zwei Fenstern**, jedes mit Ordnerbaum: auf der Lighthouse links
+  ihre eigenen Dateien, rechts der Ordner eines Helms (Auswahl oben, mit online/zuletzt
+  gesehen); auf einem Helm zweimal seine Dateien. Mehrfachauswahl; Kopieren und Verschieben
+  ins andere Fenster (ein vergebener Name bekommt „ (2)“, nichts wird überschrieben);
+  Herunterladen von Dateien, Ordnern und Auswahl als ZIP; Hochladen mehrerer Dateien, auch
+  per Drag & Drop. Löschen verschiebt nach `docs-deleted/<Datum>/` statt endgültig; der
+  Ordner eines Helms selbst lässt sich nicht löschen.
 - Helm-Settings: **Verbindung zu jeder Lighthouse** – letzter Erfolg, letzter Fehler in Worten
   (nicht erreichbar, TLS, HTTP 401/403/404/413 …) und die Version der Lighthouse; „Check now“
   fragt sofort nach. Aktualisiert sich alle 30 s.

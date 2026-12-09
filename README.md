@@ -318,6 +318,18 @@ Abgeglichen wird in jeder Sync-Runde, mit Änderungen und Löschungen; ist nur e
 an, bleibt die andere Seite eine Kopie. Von der Synchronisation gelöschte Dateien landen in
 `docs-deleted/<Datum>` neben den Daten. Ein Helm mit Nur-Lese-Token empfängt nichts.
 
+**Files** ist ein Dateimanager mit zwei Fenstern, jedes mit Ordnerbaum. Auf der Lighthouse
+zeigt das linke Fenster ihre eigenen Dateien (ohne `Helms`), das rechte den Ordner eines
+Helms, oben auszuwählen. Was man nach rechts kopiert, erreicht den Helm beim nächsten Sync
+(wenn er *Receive* an hat); was er schickt, lässt sich nach links kopieren. Auf einem Helm
+zeigen beide Fenster seine Dateien, zum Kopieren und Verschieben zwischen Ordnern.
+
+- Dateien und Ordner anhaken, dann **Copy →** / **Move →** ins andere Fenster, **⬇ ZIP** zum
+  Herunterladen oder **Delete**. Ein Name, den es am Ziel schon gibt, bekommt „ (2)“.
+- **Delete** verschiebt nach `docs-deleted/<Datum>/` neben den Daten; von dort lässt sich
+  von Hand zurückholen. Der Ordner eines Helms selbst lässt sich nicht löschen.
+- Hochladen mehrerer Dateien auf einmal, auch durch Hineinziehen ins Fenster.
+
 ## Datenformat Issues
 
 Issues werden als ZIP-Dateien gespeichert:
