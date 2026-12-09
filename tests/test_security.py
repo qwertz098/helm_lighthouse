@@ -301,3 +301,12 @@ def test_backup_manifest_is_never_unpacked_when_huge(tmp_path):
         zf.writestr("manifest.json", b" " * (2 * 1024 * 1024))
     with pytest.raises(ValueError, match="too large"):
         backup.manifest(path)
+
+
+@pytest.mark.parametrize("path", ["//evil.example/x", "///evil.example/x", "/\evil.example/x"])
+def test_access_link_redirect_stays_on_this_site(path, quiet, monkeypatch):
+    from starlette.datastructures import Headers
+    monkeypatch.setattr(config, "_config", config.Config(access_token="tok"))
+    scope = {"query_string": b"access=tok", "client": ("127.0.0.1", 1), "scheme": "http"}
+    r = security._access(config._config, scope, path, Headers({}))
+    assert r.status_code == 303 and r.headers["location"] == "/evil.example/x"

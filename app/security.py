@@ -170,7 +170,9 @@ def _access(cfg, scope, path: str, headers: Headers) -> Response | None:
             rest = urlencode([(k, v) for k, v in query if k != ACCESS_PARAM])
             secure = "https" in (headers.get("x-forwarded-proto", "").split(",")[0].strip().lower(),
                                  scope.get("scheme", ""))
-            response = RedirectResponse(path + ("?" + rest if rest else ""), status_code=303)
+            # one leading "/": "//host/..." would send the browser to another site
+            local = "/" + path.lstrip("/\\")
+            response = RedirectResponse(local + ("?" + rest if rest else ""), status_code=303)
             response.set_cookie(ACCESS_COOKIE, wanted, max_age=ACCESS_DAYS * 86400, path="/",
                                 httponly=True, secure=secure, samesite="lax")
             response.headers["Cache-Control"] = "no-store"
